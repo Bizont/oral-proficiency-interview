@@ -267,17 +267,25 @@ export class RetentionService {
    * Delete the access audit logs of a cycle in batches, outside the purge transaction.
    * The log can hold far more rows than the rest of the cycle data, and a single
    * delete inside the transaction could exceed its timeout.
+   *
+   * A failure is logged and not rethrown: the cycle data is already deleted at this
+   * point, and the caller must still be able to record the reset. The remaining rows
+   * are deleted the next time the cycle is purged.
    */
   private async purgeAccessAuditLogs(cycleId: number): Promise<void> {
-    let deleted: number;
+    try {
+      let deleted: number;
 
-    do {
-      const result = await this.prisma.accessAuditLog.deleteMany({
-        where: { cycleId },
-        limit: ACCESS_AUDIT_PURGE_BATCH_SIZE,
-      });
-      deleted = result.count;
-    } while (deleted === ACCESS_AUDIT_PURGE_BATCH_SIZE);
+      do {
+        const result = await this.prisma.accessAuditLog.deleteMany({
+          where: { cycleId },
+          limit: ACCESS_AUDIT_PURGE_BATCH_SIZE,
+        });
+        deleted = result.count;
+      } while (deleted === ACCESS_AUDIT_PURGE_BATCH_SIZE);
+    } catch (error) {
+      this.logger.error(`Failed to delete access audit logs for cycle ${cycleId}: ${error}`);
+    }
   }
 
   /**
