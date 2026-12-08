@@ -91,6 +91,7 @@ pnpm db:seed          # Seed initial data
 - **Audio recording & upload**: in-browser recording (MediaRecorder) + file upload, with server-side MP3 transcoding via FFmpeg
 - **Role-Based Access Control**: `ADMIN`, `COORDINATOR`, `EVALUATOR`, `PENDING` roles with route and field-level enforcement
 - **Audit trail**: assessment audit log, manual edit log, system audit log, and ingestion log — queryable via `/audit/system` for a unified history
+- **Access audit log**: views, lists, searches, recording playback and downloads, exports and denied requests on student data are recorded and delivered through `/audit/logs?source=ACCESS`
 - **Data retention & purge**: configurable per-cycle retention with fully audited cycle resets
 - **Exports & reports**: `/reports/progress` and `/reports/export` (JSON + CSV), with embedded per-assessment audit history
 - **M2M API access**: scope-based auth (e.g., `reports:export`) for machine-to-machine integrations
