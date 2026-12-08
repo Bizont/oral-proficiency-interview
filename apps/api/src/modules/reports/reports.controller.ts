@@ -9,8 +9,10 @@ import {
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiQuery, ApiOkResponse, ApiBadRequestResponse, ApiProduces } from '@nestjs/swagger';
 import { ReportsService } from './reports.service';
 import { CyclesService } from '../cycles/cycles.service';
+import { AccessAuditService } from '../audit/access-audit.service';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { Scopes } from '../../common/decorators/scopes.decorator';
+import { CurrentUser, AuthUser } from '../../common/decorators/current-user.decorator';
 
 @ApiTags('Reports')
 @ApiBearerAuth('access-token')
@@ -19,6 +21,7 @@ export class ReportsController {
     constructor(
         private readonly reportsService: ReportsService,
         private readonly cyclesService: CyclesService,
+        private readonly accessAuditService: AccessAuditService,
     ) { }
 
     private async resolveCycleId(cycleId?: string): Promise<number> {
@@ -67,15 +70,25 @@ export class ReportsController {
     })
     @ApiBadRequestResponse({ description: 'Invalid cycleId or no active cycle found' })
     async exportData(
+        @CurrentUser() user: AuthUser,
         @Query('cycleId') cycleId?: string,
         @Query('roundId') roundId?: string,
     ) {
-        const resolvedCycleId = await this.resolveCycleId(cycleId);
-
-        return this.reportsService.getExportData({
-            cycleId: resolvedCycleId,
+        const filter = {
+            cycleId: await this.resolveCycleId(cycleId),
             roundId: roundId ? parseInt(roundId, 10) : undefined,
+        };
+        const data = await this.reportsService.getExportData(filter);
+
+        await this.accessAuditService.logReportExport(user, 'GET /reports/export', {
+            action: 'EXPORT_RESULTS',
+            format: 'JSON',
+            cycleId: filter.cycleId,
+            recordCount: data.length,
+            filters: { roundId: filter.roundId },
         });
+
+        return data;
     }
 
     /**
@@ -99,14 +112,22 @@ export class ReportsController {
         },
     })
     async exportDataCsv(
+        @CurrentUser() user: AuthUser,
         @Query('cycleId') cycleId?: string,
         @Query('roundId') roundId?: string,
     ) {
-        const resolvedCycleId = await this.resolveCycleId(cycleId);
-
-        const data = await this.reportsService.getExportData({
-            cycleId: resolvedCycleId,
+        const filter = {
+            cycleId: await this.resolveCycleId(cycleId),
             roundId: roundId ? parseInt(roundId, 10) : undefined,
+        };
+        const data = await this.reportsService.getExportData(filter);
+
+        await this.accessAuditService.logReportExport(user, 'GET /reports/export/csv', {
+            action: 'EXPORT_RESULTS',
+            format: 'CSV',
+            cycleId: filter.cycleId,
+            recordCount: data.length,
+            filters: { roundId: filter.roundId },
         });
 
         const csv = this.reportsService.toCsv(
@@ -176,15 +197,25 @@ export class ReportsController {
         },
     })
     async progressReport(
+        @CurrentUser() user: AuthUser,
         @Query('cycleId') cycleId?: string,
         @Query('roundId') roundId?: string,
     ) {
-        const resolvedCycleId = await this.resolveCycleId(cycleId);
-
-        return this.reportsService.getProgressReport({
-            cycleId: resolvedCycleId,
+        const filter = {
+            cycleId: await this.resolveCycleId(cycleId),
             roundId: roundId ? parseInt(roundId, 10) : undefined,
+        };
+        const data = await this.reportsService.getProgressReport(filter);
+
+        await this.accessAuditService.logReportExport(user, 'GET /reports/progress', {
+            action: 'EXPORT_PROGRESS',
+            format: 'JSON',
+            cycleId: filter.cycleId,
+            recordCount: data.length,
+            filters: { roundId: filter.roundId },
         });
+
+        return data;
     }
 
     /**
@@ -208,14 +239,22 @@ export class ReportsController {
         },
     })
     async progressReportCsv(
+        @CurrentUser() user: AuthUser,
         @Query('cycleId') cycleId?: string,
         @Query('roundId') roundId?: string,
     ) {
-        const resolvedCycleId = await this.resolveCycleId(cycleId);
-
-        const data = await this.reportsService.getProgressReport({
-            cycleId: resolvedCycleId,
+        const filter = {
+            cycleId: await this.resolveCycleId(cycleId),
             roundId: roundId ? parseInt(roundId, 10) : undefined,
+        };
+        const data = await this.reportsService.getProgressReport(filter);
+
+        await this.accessAuditService.logReportExport(user, 'GET /reports/progress/csv', {
+            action: 'EXPORT_PROGRESS',
+            format: 'CSV',
+            cycleId: filter.cycleId,
+            recordCount: data.length,
+            filters: { roundId: filter.roundId },
         });
 
         const csv = this.reportsService.toCsv(

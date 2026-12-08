@@ -5,6 +5,8 @@ import { createStorageAdapter } from '../audio/storage/storage.factory';
 import { StorageAdapter } from '../audio/storage/storage.interface';
 // import { ReportsService } from '../reports/reports.service';
 
+const ACCESS_AUDIT_PURGE_BATCH_SIZE = 10000;
+
 export interface RetentionConfig {
   cycleId: number;
   cycleName: string;
@@ -251,11 +253,31 @@ export class RetentionService {
       };
     });
 
+    // 3. Delete the cycle's access audit logs
+    await this.purgeAccessAuditLogs(cycleId);
+
     return {
       purgedAssessments: purgeResult.purgedAssessments,
       purgedStudents: purgeResult.purgedStudents,
       purgedAudioFiles,
     };
+  }
+
+  /**
+   * Delete the access audit logs of a cycle in batches, outside the purge transaction.
+   * The log can hold far more rows than the rest of the cycle data, and a single
+   * delete inside the transaction could exceed its timeout.
+   */
+  private async purgeAccessAuditLogs(cycleId: number): Promise<void> {
+    let deleted: number;
+
+    do {
+      const result = await this.prisma.accessAuditLog.deleteMany({
+        where: { cycleId },
+        limit: ACCESS_AUDIT_PURGE_BATCH_SIZE,
+      });
+      deleted = result.count;
+    } while (deleted === ACCESS_AUDIT_PURGE_BATCH_SIZE);
   }
 
   /**

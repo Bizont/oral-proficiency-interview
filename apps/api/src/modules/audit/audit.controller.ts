@@ -1,4 +1,5 @@
 import {
+    BadRequestException,
     Controller,
     Get,
     Param,
@@ -7,14 +8,22 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiQuery, ApiOkResponse, ApiParam } from '@nestjs/swagger';
 import { AuditService, AuditAction } from './audit.service';
+import { AccessAuditService } from './access-audit.service';
+import { AccessAuditQueryService } from './access-audit-query.service';
+import { ACCESS_AUDIT_SOURCE } from './access-audit.types';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { Scopes } from '../../common/decorators/scopes.decorator';
+import { CurrentUser, AuthUser } from '../../common/decorators/current-user.decorator';
 
 @ApiTags('Audit')
 @ApiBearerAuth('access-token')
 @Controller('audit')
 export class AuditController {
-    constructor(private readonly auditService: AuditService) { }
+    constructor(
+        private readonly auditService: AuditService,
+        private readonly accessAuditService: AccessAuditService,
+        private readonly accessAuditQueryService: AccessAuditQueryService,
+    ) { }
 
     /**
      * GET /audit/assessments/:id
@@ -56,14 +65,24 @@ export class AuditController {
     })
     async getAssessmentTimeline(
         @Param('id', ParseIntPipe) assessmentId: number,
+        @CurrentUser() user: AuthUser,
     ) {
-        return this.auditService.getAssessmentAuditLogs(assessmentId);
+        const timeline = await this.auditService.getAssessmentAuditLogs(assessmentId);
+
+        await this.accessAuditService.logAssessmentView(
+            user,
+            'GET /audit/assessments/:id',
+            assessmentId,
+        );
+
+        return timeline;
     }
 
     /**
      * GET /audit/logs
      * Get paginated, filtered audit logs (admin view).
      * Supports filters: assessmentId, action, changedBy, dateFrom, dateTo, page, limit.
+     * With source=ACCESS the same filters and paging apply to the access audit entries.
      */
     @Get('logs')
     @Scopes('audit:read')
@@ -85,6 +104,10 @@ export class AuditController {
     @ApiQuery({ name: 'dateTo', required: false, type: 'string', description: 'Filter to date (ISO string)', example: '2026-04-30T23:59:59.000Z' })
     @ApiQuery({ name: 'page', required: false, type: 'integer', description: 'Page number (default: 1)', example: 1 })
     @ApiQuery({ name: 'limit', required: false, type: 'integer', description: 'Items per page (default: 25)', example: 25 })
+    @ApiQuery({
+        name: 'source', required: false, enum: [ACCESS_AUDIT_SOURCE],
+        description: 'Returns the access audit entries (views, lists, searches, exports and denied attempts) instead of the assessment changes. The action filter then takes an access audit action and limit is at most 1000.',
+    })
     @ApiOkResponse({
         description: 'Paginated audit logs with metadata',
         schema: {
@@ -143,6 +166,7 @@ export class AuditController {
         },
     })
     async getAuditLogs(
+        @CurrentUser() user: AuthUser,
         @Query('assessmentId') assessmentId?: string,
         @Query('action') action?: string,
         @Query('changedBy') changedBy?: string,
@@ -150,16 +174,33 @@ export class AuditController {
         @Query('dateTo') dateTo?: string,
         @Query('page') page?: string,
         @Query('limit') limit?: string,
+        @Query('source') source?: string,
     ) {
-        return this.auditService.getFilteredAuditLogs({
+        if (source && source !== ACCESS_AUDIT_SOURCE) {
+            throw new BadRequestException(`source must be ${ACCESS_AUDIT_SOURCE}`);
+        }
+
+        const query = {
             assessmentId: assessmentId ? parseInt(assessmentId, 10) : undefined,
-            action: action ? (action as AuditAction) : undefined,
+            action: action || undefined,
             changedBy: changedBy ? parseInt(changedBy, 10) : undefined,
             dateFrom: dateFrom ? new Date(dateFrom) : undefined,
             dateTo: dateTo ? new Date(dateTo) : undefined,
             page: page ? parseInt(page, 10) : undefined,
             limit: limit ? parseInt(limit, 10) : undefined,
+        };
+        const logs = source
+            ? await this.accessAuditQueryService.findEntries(query)
+            : await this.auditService.getFilteredAuditLogs({ ...query, action: query.action as AuditAction });
+
+        await this.accessAuditService.logAuditLogRead(user, 'GET /audit/logs', {
+            recordCount: logs.data.length,
+            total: logs.meta.total,
+            source: source ? ACCESS_AUDIT_SOURCE : undefined,
+            query,
         });
+
+        return logs;
     }
 
     /**
@@ -227,7 +268,13 @@ export class AuditController {
             },
         },
     })
-    async getSystemAuditHistory() {
-        return this.auditService.getSystemAuditHistory();
+    async getSystemAuditHistory(@CurrentUser() user: AuthUser) {
+        const history = await this.auditService.getSystemAuditHistory();
+
+        await this.accessAuditService.logAuditLogRead(user, 'GET /audit/system', {
+            recordCount: history.length,
+        });
+
+        return history;
     }
 }

@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { AssessmentsService } from './assessments.service';
+import { AccessAuditService } from '../audit/access-audit.service';
 import {
     StartAssessmentDto,
     UpdateAssessmentDto,
@@ -22,7 +23,10 @@ import { CurrentUser, AuthUser } from '../../common/decorators/current-user.deco
 @ApiBearerAuth('access-token')
 @Controller('assessments')
 export class AssessmentsController {
-    constructor(private readonly assessmentsService: AssessmentsService) { }
+    constructor(
+        private readonly assessmentsService: AssessmentsService,
+        private readonly accessAuditService: AccessAuditService,
+    ) { }
 
     @Post('start')
     @Roles('EVALUATOR', 'COORDINATOR', 'ADMIN')
@@ -41,7 +45,11 @@ export class AssessmentsController {
         @Param('id', ParseIntPipe) id: number,
         @CurrentUser() user: { id: number },
     ) {
-        return this.assessmentsService.getAssessment(id, user.id);
+        const assessment = await this.assessmentsService.getAssessment(id, user.id);
+
+        await this.accessAuditService.logAssessmentView(user, 'GET /assessments/:id', id);
+
+        return assessment;
     }
 
     @Patch(':id')
@@ -52,7 +60,17 @@ export class AssessmentsController {
         @Body() dto: UpdateAssessmentDto,
         @CurrentUser() user: AuthUser,
     ) {
-        return this.assessmentsService.updateAssessment(id, dto, user.id, user.roles);
+        const assessment = await this.assessmentsService.updateAssessment(
+            id,
+            dto,
+            user.id,
+            user.roles,
+        );
+
+        // The response carries the full record, even when nothing was changed
+        await this.accessAuditService.logAssessmentView(user, 'PATCH /assessments/:id', id);
+
+        return assessment;
     }
 
     @Post(':id/complete')

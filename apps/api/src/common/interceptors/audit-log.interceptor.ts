@@ -43,6 +43,13 @@ export class AuditLogInterceptor implements NestInterceptor {
             return next.handle();
         }
 
+        // An access event report is stored as an audit entry; its content is kept out of this log.
+        // The matched route is compared rather than the address, which the caller controls.
+        const path: string = request.routeOptions?.url ?? request.route?.path ?? url.split('?')[0];
+        if (method === 'POST' && path.endsWith('/audit/access-events')) {
+            return next.handle();
+        }
+
         const userId = request.user?.id ?? 'anonymous';
         const startTime = Date.now();
 

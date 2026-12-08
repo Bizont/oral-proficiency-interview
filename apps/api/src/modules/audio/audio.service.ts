@@ -9,6 +9,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { StorageAdapter } from './storage/storage.interface';
 import { AuditService } from '../audit/audit.service';
 import { createStorageAdapter } from './storage/storage.factory';
+import { WorkflowForbiddenException } from '../../common/exceptions/workflow-forbidden.exception';
 
 @Injectable()
 export class AudioService {
@@ -175,7 +176,7 @@ export class AudioService {
     });
 
     if (assessment?.status === 'COMPLETED') {
-      throw new ForbiddenException('Cannot upload audio to a completed assessment');
+      throw new WorkflowForbiddenException('Cannot upload audio to a completed assessment');
     }
 
     // Validate file type - accepted formats are transcoded to MP3 when needed
@@ -283,6 +284,34 @@ export class AudioService {
     };
   }
 
+  /**
+   * Resolves a recording with its assessment, student and cycle for a user who may
+   * access the assessment, under the same rule as the routes that deliver the file.
+   */
+  async getAccessibleRecording(recordingId: number, userId: number, userRoles: string[] = []) {
+    const recording = await this.prisma.audioRecording.findUnique({
+      where: { id: recordingId },
+      select: {
+        id: true,
+        assessmentId: true,
+        assessment: { select: { studentId: true, cycleId: true } },
+      },
+    });
+
+    if (!recording) {
+      throw new NotFoundException('Audio recording not found');
+    }
+
+    await this.assertAssessmentAccess(recording.assessmentId, userId, userRoles);
+
+    return {
+      id: recording.id,
+      assessmentId: recording.assessmentId,
+      studentId: recording.assessment.studentId,
+      cycleId: recording.assessment.cycleId,
+    };
+  }
+
   async deleteAudioRecording(
     assessmentId: number,
     recordingId: number,
@@ -297,7 +326,7 @@ export class AudioService {
     });
 
     if (assessment?.status === 'COMPLETED') {
-      throw new ForbiddenException('Cannot delete audio from a completed assessment');
+      throw new WorkflowForbiddenException('Cannot delete audio from a completed assessment');
     }
 
     const recording = await this.prisma.audioRecording.findFirst({
