@@ -150,6 +150,7 @@
               :data="cls.students"
               :columns="classStudentColumns"
               search-placeholder="Search class students..."
+              :search-audit="{ screen: 'CLASS_VIEW', classId: cls.id }"
               empty-text="No students found in this class."
               :initial-page-size="10"
             >

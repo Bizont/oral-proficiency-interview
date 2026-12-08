@@ -85,6 +85,7 @@
         :data="assessments"
         :columns="columns"
         search-placeholder="Search by student name, school, evaluator..."
+        :search-audit="{ screen: 'DATA_VERIFICATION' }"
         empty-text="No assessments found matching the current filters."
         :initial-page-size="20"
       >

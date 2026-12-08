@@ -17,7 +17,7 @@
     <!-- Error State -->
     <div v-else-if="error" class="bg-red-50 border border-red-200 rounded-lg p-4 mb-6 mt-6">
       <p class="text-red-800">{{ error }}</p>
-      <button class="mt-2 text-sm text-red-600 hover:underline" @click="fetchDashboard">Retry</button>
+      <button class="mt-2 text-sm text-red-600 hover:underline" @click="fetchDashboard()">Retry</button>
     </div>
 
     <template v-else>
@@ -177,6 +177,7 @@ import BaseCard from '../../components/ui/BaseCard.vue';
 import StatCard from '../../components/ui/StatCard.vue';
 import NoCycleNotice from '../../components/ui/NoCycleNotice.vue';
 import { getEnv } from '../../utils/env';
+import { AUTO_REFRESH_QUERY } from '../../utils/accessAudit';
 
 const route = useRoute();
 const router = useRouter();
@@ -298,9 +299,10 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
   return headers;
 }
 
-async function fetchDashboard() {
+async function fetchDashboard(automatic = false) {
   try {
-    const res = await fetch(`${API_BASE}/evaluator/dashboard`, {
+    const query = automatic ? `?${new URLSearchParams(AUTO_REFRESH_QUERY)}` : '';
+    const res = await fetch(`${API_BASE}/evaluator/dashboard${query}`, {
       headers: await getAuthHeaders(),
       credentials: 'include',
     });
@@ -331,7 +333,7 @@ async function fetchDashboard() {
 }
 
 function startPolling() {
-  pollingInterval = setInterval(fetchDashboard, 15000);
+  pollingInterval = setInterval(() => fetchDashboard(true), 15000);
 }
 
 function stopPolling() {

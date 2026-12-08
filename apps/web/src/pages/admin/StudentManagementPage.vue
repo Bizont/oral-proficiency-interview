@@ -70,6 +70,7 @@
           :data="students"
           :columns="studentColumns"
           search-placeholder="Search name, student number, school..."
+          :search-audit="{ screen: 'STUDENT_MANAGEMENT' }"
           empty-text="No students found."
           :initial-page-size="15"
         >

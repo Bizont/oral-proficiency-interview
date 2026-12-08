@@ -266,6 +266,8 @@
                   controls
                   class="w-full h-10"
                   preload="metadata"
+                  @playing="onPlaybackStarted(recording)"
+                  @ended="onPlaybackEnded(recording)"
                 >
                   Your browser does not support the audio element.
                 </audio>
@@ -550,6 +552,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '../../stores/auth';
 import { useToast } from '../../composables/useToast';
 import { api } from '../../utils/api';
+import { reportAccess } from '../../utils/accessAudit';
 import AppShell from '../../components/layout/AppShell.vue';
 import AdminSubNav from '../../components/layout/AdminSubNav.vue';
 import BaseCard from '../../components/ui/BaseCard.vue';
@@ -1064,9 +1067,25 @@ async function downloadRecording(recording: AudioRecording) {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    reportAccess({ action: 'ACCESS_RECORDING_DOWNLOAD', recordingId: recording.id });
   } catch (err) {
     audioUploadError.value = err instanceof Error ? err.message : 'Failed to download recording';
   }
+}
+
+// Recordings with a playback in progress. Pausing and resuming stay within the same playback.
+const playbacksInProgress = new Set<number>();
+
+/** Reports a playback once, when the player starts it. A replay after the end is a new playback. */
+function onPlaybackStarted(recording: AudioRecording) {
+  if (playbacksInProgress.has(recording.id)) return;
+
+  playbacksInProgress.add(recording.id);
+  reportAccess({ action: 'ACCESS_RECORDING_PLAY', recordingId: recording.id });
+}
+
+function onPlaybackEnded(recording: AudioRecording) {
+  playbacksInProgress.delete(recording.id);
 }
 
 function deleteRecording(recording: AudioRecording) {
@@ -1107,6 +1126,7 @@ function clearRecordingBlobUrls() {
   Object.values(recordingBlobUrls.value).forEach((url) => URL.revokeObjectURL(url));
   recordingBlobUrls.value = {};
   recordingLoading.value = {};
+  playbacksInProgress.clear();
 }
 
 // Handle file upload from file picker

@@ -69,6 +69,7 @@
               :data="group.students"
               :columns="assignmentColumns"
               search-placeholder="Search student, class, teacher..."
+              :search-audit="{ screen: 'MY_ASSIGNMENTS' }"
               empty-text="No students found for this school."
               :initial-page-size="10"
             >

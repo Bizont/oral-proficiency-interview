@@ -7,6 +7,9 @@
           type="text"
           :placeholder="searchPlaceholder"
           class="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-400"
+          @focus="onSearchFocus"
+          @blur="reportSearch"
+          @keydown.enter="onSearchEnter"
         />
       </div>
 
@@ -138,7 +141,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import {
   ArrowUpDown,
   ChevronDown,
@@ -149,6 +152,7 @@ import {
   ChevronsRight,
 } from 'lucide-vue-next';
 import type { DataTableColumn, DataTablePrimitive } from './types';
+import { reportAccess, type StudentSearchContext } from '../../../utils/accessAudit';
 
 const props = withDefaults(defineProps<{
   data: unknown[];
@@ -160,6 +164,8 @@ const props = withDefaults(defineProps<{
   rowKey?: string;
   selectable?: boolean;
   selectedKeys?: (string | number)[];
+  /** Set on a table of students: its searches are reported to the access audit log. */
+  searchAudit?: StudentSearchContext;
 }>(), {
   searchPlaceholder: 'Search...',
   emptyText: 'No results found.',
@@ -168,6 +174,7 @@ const props = withDefaults(defineProps<{
   rowKey: 'id',
   selectable: false,
   selectedKeys: () => [],
+  searchAudit: undefined,
 });
 
 const emit = defineEmits<{
@@ -269,6 +276,61 @@ watch(totalPages, (pages) => {
     currentPage.value = pages;
   }
 });
+
+// A search is complete once its text stays unchanged for this long, or the user leaves the field.
+const SEARCH_SETTLE_MS = 1000;
+let searchSettleTimer: ReturnType<typeof setTimeout> | undefined;
+// Kept to tell a new search from the same one applied again when the rows refresh.
+let reportedSearch = '';
+// Set when the user comes back to the search field: Enter then repeats a search with the same text.
+let isSearchFieldRevisited = false;
+
+/** Reports the search in place with its number of matches. The text is not part of the report. */
+function reportSearch() {
+  clearTimeout(searchSettleTimer);
+
+  const search = normalizedSearch.value;
+  if (!props.searchAudit || search === reportedSearch) {
+    return;
+  }
+
+  reportedSearch = search;
+  isSearchFieldRevisited = false;
+  if (search) {
+    reportAccess({
+      action: 'ACCESS_STUDENT_SEARCH',
+      ...props.searchAudit,
+      recordCount: filteredData.value.length,
+      loadedCount: props.data.length,
+    });
+  }
+}
+
+function onSearchFocus() {
+  isSearchFieldRevisited = true;
+}
+
+/** Enter completes the search. After coming back to the field it reports the same text again. */
+function onSearchEnter(event: KeyboardEvent) {
+  // Enter that confirms a composed character does not complete the search
+  if (event.isComposing) {
+    return;
+  }
+
+  if (isSearchFieldRevisited) {
+    reportedSearch = '';
+  }
+  reportSearch();
+}
+
+watch(normalizedSearch, () => {
+  clearTimeout(searchSettleTimer);
+  if (props.searchAudit) {
+    searchSettleTimer = setTimeout(reportSearch, SEARCH_SETTLE_MS);
+  }
+});
+
+onBeforeUnmount(reportSearch);
 
 function resolveValue(column: DataTableColumn<unknown>, row: unknown): DataTablePrimitive {
   return column.value(row);
