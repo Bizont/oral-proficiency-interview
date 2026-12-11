@@ -7,6 +7,9 @@
           type="text"
           :placeholder="searchPlaceholder"
           class="w-full rounded-md border border-neutral-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-400"
+          @focus="onSearchFocus"
+          @blur="reportSearch"
+          @keydown.enter="onSearchEnter"
         />
       </div>
 
@@ -138,7 +141,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import {
   ArrowUpDown,
   ChevronDown,
@@ -149,6 +152,7 @@ import {
   ChevronsRight,
 } from 'lucide-vue-next';
 import type { DataTableColumn, DataTablePrimitive } from './types';
+import { reportAccess, type StudentSearchContext } from '../../../utils/accessAudit';
 
 const props = withDefaults(defineProps<{
   data: unknown[];
@@ -160,6 +164,8 @@ const props = withDefaults(defineProps<{
   rowKey?: string;
   selectable?: boolean;
   selectedKeys?: (string | number)[];
+  /** Set on student tables to report their searches to the access audit log. */
+  searchAudit?: StudentSearchContext;
 }>(), {
   searchPlaceholder: 'Search...',
   emptyText: 'No results found.',
@@ -168,6 +174,7 @@ const props = withDefaults(defineProps<{
   rowKey: 'id',
   selectable: false,
   selectedKeys: () => [],
+  searchAudit: undefined,
 });
 
 const emit = defineEmits<{
@@ -269,6 +276,60 @@ watch(totalPages, (pages) => {
     currentPage.value = pages;
   }
 });
+
+// Debounce before a search is reported (blur and Enter report it right away)
+const SEARCH_SETTLE_MS = 1000;
+let searchSettleTimer: ReturnType<typeof setTimeout> | undefined;
+// Last reported search, so a data refresh does not report it again
+let reportedSearch = '';
+// Set on focus, so Enter can report the same text again
+let isSearchFieldRevisited = false;
+
+/** Report the current search with its match count. The search text is never sent. */
+function reportSearch() {
+  clearTimeout(searchSettleTimer);
+
+  const search = normalizedSearch.value;
+  if (!props.searchAudit || search === reportedSearch) {
+    return;
+  }
+
+  reportedSearch = search;
+  isSearchFieldRevisited = false;
+  if (search) {
+    reportAccess({
+      action: 'ACCESS_STUDENT_SEARCH',
+      ...props.searchAudit,
+      recordCount: filteredData.value.length,
+      loadedCount: props.data.length,
+    });
+  }
+}
+
+function onSearchFocus() {
+  isSearchFieldRevisited = true;
+}
+
+function onSearchEnter(event: KeyboardEvent) {
+  // Ignore Enter while an IME composition is in progress
+  if (event.isComposing) {
+    return;
+  }
+
+  if (isSearchFieldRevisited) {
+    reportedSearch = '';
+  }
+  reportSearch();
+}
+
+watch(normalizedSearch, () => {
+  clearTimeout(searchSettleTimer);
+  if (props.searchAudit) {
+    searchSettleTimer = setTimeout(reportSearch, SEARCH_SETTLE_MS);
+  }
+});
+
+onBeforeUnmount(reportSearch);
 
 function resolveValue(column: DataTableColumn<unknown>, row: unknown): DataTablePrimitive {
   return column.value(row);

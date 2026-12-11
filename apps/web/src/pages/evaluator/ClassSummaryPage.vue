@@ -97,6 +97,7 @@
           :data="studentList"
           :columns="studentColumns"
           search-placeholder="Search student, number, status..."
+          :search-audit="{ screen: 'CLASS_SUMMARY', classId }"
           empty-text="No students found."
           :initial-page-size="10"
         >
@@ -165,6 +166,7 @@ import { ref, computed, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useToast } from '../../composables/useToast';
 import { api } from '../../utils/api';
+import { reportAccess } from '../../utils/accessAudit';
 import { Chart, registerables } from 'chart.js';
 import SubmitConfirmationModal from '../../components/class/SubmitConfirmationModal.vue';
 import AppDataTable from '../../components/ui/data-table/AppDataTable.vue';
@@ -385,6 +387,11 @@ const exportToCSV = async () => {
     a.download = `class-summary-${classId.value}-${new Date().toISOString().split('T')[0]}.csv`;
     a.click();
     window.URL.revokeObjectURL(url);
+    reportAccess({
+      action: 'EXPORT_CLASS_SUMMARY_CSV',
+      classId: classId.value,
+      recordCount: studentList.value.length,
+    });
   } catch (err) {
     console.error('Export failed:', err);
     toast.error('Failed to export CSV');
@@ -407,6 +414,7 @@ const generateCSV = (): string => {
 };
 
 const printSummary = () => {
+  reportAccess({ action: 'EXPORT_CLASS_SUMMARY_PRINT', classId: classId.value });
   window.print();
 };
 

@@ -2,6 +2,7 @@ import { Controller, Get, Patch, Param, Body, Query, ParseIntPipe, BadRequestExc
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiQuery } from '@nestjs/swagger';
 import { StudentsService } from './students.service';
 import { CyclesService } from '../cycles/cycles.service';
+import { AccessAuditService } from '../audit/access-audit.service';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser, AuthUser } from '../../common/decorators/current-user.decorator';
 import { UpdateStudentDto, UpdateStudentEnrollmentDto } from './dto/update-student.dto';
@@ -13,6 +14,7 @@ export class StudentsController {
   constructor(
     private readonly studentsService: StudentsService,
     private readonly cyclesService: CyclesService,
+    private readonly accessAuditService: AccessAuditService,
   ) {}
 
   @Get('admin/students')
@@ -21,6 +23,7 @@ export class StudentsController {
   @ApiQuery({ name: 'cycleId', required: false, description: 'Defaults to the active cycle if omitted' })
   @ApiQuery({ name: 'schoolId', required: false, description: 'Filter by school' })
   async getStudents(
+    @CurrentUser() user: AuthUser,
     @Query('cycleId') cycleId?: string,
     @Query('schoolId') schoolId?: string,
   ) {
@@ -38,17 +41,27 @@ export class StudentsController {
       resolvedCycleId = activeCycle.id;
     }
 
-    return this.studentsService.getStudentsByCycle(
-      resolvedCycleId,
-      schoolId ? parseInt(schoolId, 10) : undefined,
-    );
+    const filterSchoolId = schoolId ? parseInt(schoolId, 10) : undefined;
+    const students = await this.studentsService.getStudentsByCycle(resolvedCycleId, filterSchoolId);
+
+    await this.accessAuditService.logStudentList(user, 'GET /admin/students', {
+      cycleId: resolvedCycleId,
+      recordCount: students.length,
+      filters: { schoolId: filterSchoolId },
+    });
+
+    return students;
   }
 
   @Get('admin/students/:id')
   @Roles('ADMIN')
   @ApiOperation({ summary: 'Get student details including enrollments and edit history' })
-  async getStudent(@Param('id', ParseIntPipe) id: number) {
-    return this.studentsService.getStudent(id);
+  async getStudent(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
+    const student = await this.studentsService.getStudent(id);
+
+    await this.accessAuditService.logStudentView(user, 'GET /admin/students/:id', id);
+
+    return student;
   }
 
   @Patch('admin/students/:id')
@@ -59,7 +72,12 @@ export class StudentsController {
     @Body() dto: UpdateStudentDto,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.studentsService.updateStudent(id, dto, user.id);
+    const student = await this.studentsService.updateStudent(id, dto, user.id);
+
+    // PATCH returns the full record, so it counts as a view even if nothing changed
+    await this.accessAuditService.logStudentView(user, 'PATCH /admin/students/:id', id);
+
+    return student;
   }
 
   @Patch('admin/students/:id/enrollment')
@@ -70,13 +88,25 @@ export class StudentsController {
     @Body() dto: UpdateStudentEnrollmentDto,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.studentsService.updateStudentEnrollment(id, dto, user.id);
+    const student = await this.studentsService.updateStudentEnrollment(id, dto, user.id);
+
+    // PATCH returns the full record, so it counts as a view even if nothing changed
+    await this.accessAuditService.logStudentView(user, 'PATCH /admin/students/:id/enrollment', id);
+
+    return student;
   }
 
   @Get('admin/students/:id/edit-history')
   @Roles('ADMIN')
   @ApiOperation({ summary: 'Get manual edit audit history for a student' })
-  async getStudentEditHistory(@Param('id', ParseIntPipe) id: number) {
-    return this.studentsService.getStudentEditHistory(id);
+  async getStudentEditHistory(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() user: AuthUser,
+  ) {
+    const history = await this.studentsService.getStudentEditHistory(id);
+
+    await this.accessAuditService.logStudentView(user, 'GET /admin/students/:id/edit-history', id);
+
+    return history;
   }
 }

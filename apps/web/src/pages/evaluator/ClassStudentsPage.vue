@@ -21,7 +21,7 @@
     <!-- Error State -->
     <div v-else-if="error" class="bg-red-50 border border-red-200 rounded-lg p-4 mb-6">
       <p class="text-red-800">{{ error }}</p>
-      <button class="mt-2 text-sm text-red-600 hover:underline" @click="fetchStudents">Retry</button>
+      <button class="mt-2 text-sm text-red-600 hover:underline" @click="fetchStudents()">Retry</button>
     </div>
 
     <template v-else>
@@ -61,6 +61,7 @@
               :data="students"
               :columns="studentColumns"
               search-placeholder="Search student number, name, status..."
+              :search-audit="classInfo ? { screen: 'CLASS_STUDENTS', classId: classInfo.id } : undefined"
               empty-text="No students in this class."
               :initial-page-size="10"
             >
@@ -136,6 +137,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '../../stores/auth';
 import { useToast } from '../../composables/useToast';
 import { api } from '../../utils/api';
+import { AUTO_REFRESH_QUERY } from '../../utils/accessAudit';
 import AppShell from '../../components/layout/AppShell.vue';
 import EvaluatorSubNav from '../../components/layout/EvaluatorSubNav.vue';
 import CoordinatorSubNav from '../../components/layout/CoordinatorSubNav.vue';
@@ -297,7 +299,7 @@ function getStatusClass(student: StudentWithAssessment): string {
 }
 
 // API calls
-async function fetchStudents() {
+async function fetchStudents(automatic = false) {
   const classId = route.params.classId;
   if (!classId) return;
 
@@ -312,7 +314,7 @@ async function fetchStudents() {
         program?: { name: string };
       };
       students: StudentWithAssessment[];
-    }>(`/evaluator/classes/${classId}/students`);
+    }>(`/evaluator/classes/${classId}/students`, automatic ? AUTO_REFRESH_QUERY : undefined);
     classInfo.value = data.class;
     students.value = data.students;
     error.value = null;
@@ -372,7 +374,7 @@ function startPolling() {
   
   pollingInterval = setInterval(async () => {
     try {
-      await fetchStudents();
+      await fetchStudents(true);
       consecutiveErrors = 0; // Reset on success
       backoffMs = 10000; // Reset to normal interval
     } catch (error) {
