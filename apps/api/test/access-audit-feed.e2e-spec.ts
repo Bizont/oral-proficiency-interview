@@ -22,12 +22,12 @@ const userEmail = (role: string) => `access-audit-feed-${role.toLowerCase()}@tes
 
 const CYCLE_NAME = 'Access Audit Feed';
 const SCHOOL_CODE = 'AA-FEED-1';
-// Ids of records that do not exist: the entries keep identifiers, not references.
+// These records do not exist (the access audit log has no foreign keys)
 const ASSESSMENT_ID = 2147480001;
 const CLASS_ID = 2147480002;
 const RECORDING_ID = 2147480003;
 
-// The fixture entries are dated in a past day, apart from the entries of any other activity.
+// Fixture entries use a past date so they never mix with other activity
 const DAY = '2020-03-01';
 const WINDOW = `dateFrom=${DAY}T00:00:00.000Z&dateTo=${DAY}T23:59:59.000Z`;
 const minute = (index: number) => new Date(Date.parse(`${DAY}T00:00:00.000Z`) + index * 60_000);
@@ -37,7 +37,7 @@ describe('Access audit entries in the audit log listing (e2e)', () => {
   let prisma: PrismaService;
 
   const clientSubject = 'access-audit-feed@clients';
-  // Unsigned placeholder: mock authentication only reads the claims.
+  // Unsigned token: mock auth only reads the claims
   const mockClientToken = [{ alg: 'none' }, { sub: clientSubject, gty: 'client-credentials' }, {}]
     .map((part) => Buffer.from(JSON.stringify(part)).toString('base64url'))
     .join('.');
@@ -45,7 +45,7 @@ describe('Access audit entries in the audit log listing (e2e)', () => {
   const userIds = {} as Record<Role, number>;
   let cycleId: number;
   let studentId: number;
-  // Actions of the fixture entries, oldest first.
+  // Actions of the fixture entries, oldest first
   let fixtureActions: string[];
 
   const read = (query: string, caller: Caller = 'ADMIN') => {
@@ -59,7 +59,6 @@ describe('Access audit entries in the audit log listing (e2e)', () => {
   const lastEntryId = async () =>
     (await prisma.accessAuditLog.aggregate({ _max: { id: true } }))._max.id ?? 0;
 
-  /** Entries written for a caller of this suite after the given entry. */
   const entriesAfter = (entryId: number, caller: Caller = 'ADMIN') =>
     prisma.accessAuditLog.findMany({
       where: {
@@ -73,7 +72,7 @@ describe('Access audit entries in the audit log listing (e2e)', () => {
 
   const detailsOf = (entry: { details: string | null }) => JSON.parse(entry.details as string);
 
-  /** Removes what this suite creates, including leftovers of an interrupted run. */
+  // Remove the fixtures of this suite, including leftovers from an interrupted run
   const removeFixtures = async () => {
     const ownUsers = await prisma.user.findMany({
       where: { email: { in: ROLES.map(userEmail) } },
@@ -101,7 +100,7 @@ describe('Access audit entries in the audit log listing (e2e)', () => {
       imports: [AppModule],
     }).compile();
 
-    // Denied requests are recorded with the route matched by Fastify, the adapter the API runs on.
+    // Same adapter as the API: denials are recorded with the route Fastify matched
     app = moduleFixture.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
     app.useGlobalPipes(
       new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
@@ -324,7 +323,7 @@ describe('Access audit entries in the audit log listing (e2e)', () => {
     });
   });
 
-  describe('Readers', () => {
+  describe('Access control', () => {
     it('should deliver the same entries to a machine-to-machine caller', async () => {
       const asAdmin = await read(`source=ACCESS&${WINDOW}`).expect(200);
       const asClient = await read(`source=ACCESS&${WINDOW}`, 'CLIENT').expect(200);
@@ -403,7 +402,7 @@ describe('Access audit entries in the audit log listing (e2e)', () => {
     it('should deliver the reads of a bounded extraction to a later one', async () => {
       const lastId = await lastEntryId();
 
-      // Every read is recorded after the upper bound, so it does not change the pages.
+      // Each read is recorded after dateTo, so the pages do not shift
       for (const page of [1, 2, 3]) {
         const response = await read(`source=ACCESS&limit=3&page=${page}&${WINDOW}`).expect(200);
         expect(response.body.meta.total).toBe(8);
@@ -420,7 +419,7 @@ describe('Access audit entries in the audit log listing (e2e)', () => {
     });
   });
 
-  describe('Record of the read', () => {
+  describe('Audit entry of the read', () => {
     it('should record the read with its source, filters and paging', async () => {
       const lastId = await lastEntryId();
 
@@ -468,8 +467,8 @@ describe('Access audit entries in the audit log listing (e2e)', () => {
 
   describe('Requests the listing cannot apply', () => {
     it.each([
-      ['source=access', 'source must be ACCESS'],
-      ['source=ACCESS&source=ACCESS', 'source must be ACCESS'],
+      ['source=access', 'source must be ACCESS or ALL'],
+      ['source=ACCESS&source=ACCESS', 'source must be ACCESS or ALL'],
       ['source=ACCESS&limit=1001', 'limit must be between 1 and 1000'],
       ['source=ACCESS&limit=0', 'limit must be between 1 and 1000'],
       ['source=ACCESS&page=0', 'page must be a positive integer'],
@@ -485,6 +484,9 @@ describe('Access audit entries in the audit log listing (e2e)', () => {
       ['source=ACCESS&dateTo=%2B010000-01-01T00:00:00Z', 'dateFrom and dateTo must be valid dates'],
       ['source=ACCESS&changedBy=north', 'changedBy must be a positive integer'],
       ['source=ACCESS&assessmentId=-1', 'assessmentId must be a positive integer'],
+      ['source=ACCESS&assessmentId=1e3', 'assessmentId must be a positive integer'],
+      ['source=ACCESS&page=1.5', 'page must be a positive integer'],
+      ['source=ACCESS&limit=10abc', 'limit must be between 1 and 1000'],
     ])('should reject %s and record nothing', async (query, message) => {
       const lastId = await lastEntryId();
 
@@ -496,7 +498,7 @@ describe('Access audit entries in the audit log listing (e2e)', () => {
     });
   });
 
-  describe('Listing without the parameter', () => {
+  describe('Listing without source', () => {
     it.each(['', 'source=&'])(
       'should deliver the assessment changes only (%s)',
       async (parameter) => {

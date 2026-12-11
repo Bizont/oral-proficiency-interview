@@ -9,6 +9,8 @@ import { AccessAuditLog, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   ACCESS_AUDIT_ACTIONS,
+  ACCESS_AUDIT_SOURCE,
+  MAX_ID,
   AccessAuditAction,
   AccessAuditActorType,
   AccessAuditDetails,
@@ -20,11 +22,10 @@ import {
 } from './access-audit.types';
 
 const DETAILS_MAX_LENGTH = 1000;
-const ID_MAX = 2147483647;
 const ACTION_NAME = /^[A-Z][A-Z_]{0,49}$/;
 const UNIQUE_CONSTRAINT_VIOLATION = 'P2002';
 
-/** Columns that must match for a repeated report to count as the same access. */
+// Fields compared to tell a retried report from an event id reused for another access
 const REPORT_IDENTITY_FIELDS = [
   'action',
   'actorType',
@@ -53,9 +54,8 @@ export class AccessAuditService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Stores one access audit entry and resolves once the database has accepted it.
-   * Callers await this before returning protected data: when the entry cannot be
-   * stored the request fails with 503 and nothing is delivered.
+   * Write an access audit entry. Callers await it before returning the data:
+   * if the entry cannot be stored, the request fails with 503.
    */
   async logAccess(entry: AccessAuditEntry): Promise<void> {
     const report = entry.origin === 'BROWSER' ? entry : null;
@@ -87,7 +87,7 @@ export class AccessAuditService {
         throw this.unavailable(entry.action, entry.context, error);
       }
 
-      // The same report sent again is already stored. An id reused for another access is refused.
+      // A retried report is already stored; an event id reused for another access is a conflict
       if (REPORT_IDENTITY_FIELDS.some((field) => stored[field] !== data[field])) {
         throw new ConflictException({
           statusCode: 409,
@@ -98,7 +98,7 @@ export class AccessAuditService {
     }
   }
 
-  /** Records that one student record was delivered. */
+  /** Log a view of a student record. */
   async logStudentView(
     principal: AccessAuditPrincipal,
     context: string,
@@ -110,7 +110,7 @@ export class AccessAuditService {
     await this.logAccess({ action, principal, context, studentId, cycleId });
   }
 
-  /** Records that one assessment, or data attached to it, was delivered. */
+  /** Log a view of an assessment or of data that belongs to it. */
   async logAssessmentView(
     principal: AccessAuditPrincipal,
     context: string,
@@ -135,8 +135,8 @@ export class AccessAuditService {
   }
 
   /**
-   * Records that a list of students was delivered. One entry per request,
-   * with the number of rows returned; no entry per student.
+   * Log a student list: one entry per request with the row count,
+   * not one entry per student.
    */
   async logStudentList(
     principal: AccessAuditPrincipal,
@@ -161,8 +161,8 @@ export class AccessAuditService {
   }
 
   /**
-   * Records that the file of a recording was delivered. The entry identifies the
-   * recording by its id; the storage key and the file name are not stored.
+   * Log that a recording file was served. Only the recording id is stored,
+   * not the storage key or the file name.
    */
   async logRecordingFileServed(
     principal: AccessAuditPrincipal,
@@ -193,7 +193,7 @@ export class AccessAuditService {
     });
   }
 
-  /** Records that a report was delivered, with its format and row count. The rows are not stored. */
+  /** Log a report export with its format and row count. The rows are not stored. */
   async logReportExport(
     principal: AccessAuditPrincipal,
     context: string,
@@ -210,8 +210,8 @@ export class AccessAuditService {
   }
 
   /**
-   * Records that audit log entries were delivered. These entries belong to no
-   * cycle, so the cycle purge keeps them.
+   * Log a read of the audit logs. These entries have no cycle,
+   * so the cycle purge does not delete them.
    */
   async logAuditLogRead(
     principal: AccessAuditPrincipal,
@@ -223,14 +223,15 @@ export class AccessAuditService {
       principal,
       context,
       assessmentId: read.query?.assessmentId,
+      studentId: read.query?.studentId,
       recordCount: read.recordCount,
       details: this.describeAuditLogRead(read),
     });
   }
 
   /**
-   * Runs a query an entry depends on. A failure blocks the request like a failed
-   * write; an HTTP error raised by the query is answered as it is.
+   * Run a lookup an entry depends on. HTTP exceptions are rethrown as they are;
+   * any other failure becomes a 503, like a failed write.
    */
   async lookUp<T>(action: AccessAuditAction, context: string, query: () => Promise<T>): Promise<T> {
     try {
@@ -243,18 +244,12 @@ export class AccessAuditService {
     }
   }
 
-  /**
-   * An identifier can reach an entry straight from the request. One that is not a
-   * positive integer within the range of its column belongs to no record and is left out.
-   */
+  /** Return null for an id that is not a positive integer in the INT range. */
   private toIdColumn(id?: number): number | null {
-    return id !== undefined && Number.isInteger(id) && id > 0 && id <= ID_MAX ? id : null;
+    return id !== undefined && Number.isInteger(id) && id > 0 && id <= MAX_ID ? id : null;
   }
 
-  /**
-   * Maps the request principal to the stored actor. A token without an
-   * application user is recorded by its subject, never as a user.
-   */
+  /** Map the request principal to the stored actor. A token with no user is stored by its subject. */
   private resolveActor(principal: AccessAuditPrincipal): AccessAuditActor {
     if (typeof principal.id === 'number') {
       return { actorType: 'USER', actorUserId: principal.id, actorSubject: null };
@@ -268,10 +263,7 @@ export class AccessAuditService {
     return { actorType: actorSubject ? 'EXTERNAL' : 'UNKNOWN', actorUserId: null, actorSubject };
   }
 
-  /**
-   * Finds the cycle of the accessed data from the record it belongs to. The cycle
-   * is never assumed: without a matching record the entry has none.
-   */
+  /** Get the cycle from the record the entry refers to. With no matching record the entry has none. */
   private async findCycleId(
     action: AccessAuditAction,
     context: string,
@@ -295,8 +287,8 @@ export class AccessAuditService {
   }
 
   /**
-   * Cycle named by the caller of a list. Delivered rows prove that the cycle
-   * exists; when nothing was delivered it is stored only if it does.
+   * Check a cycle id sent by the caller. It is trusted when the list returned
+   * rows; for an empty list it is stored only if the cycle exists.
    */
   private async confirmCycleId(
     action: AccessAuditAction,
@@ -330,7 +322,7 @@ export class AccessAuditService {
     return details;
   }
 
-  /** Identifier filters that were applied: the services ignore a missing, non-numeric or zero value. */
+  /** Keep only the id filters the services apply: integers other than zero. */
   private describeFilters(filters: Record<string, number | undefined> = {}): AccessAuditDetails {
     const details: AccessAuditDetails = {};
 
@@ -344,17 +336,20 @@ export class AccessAuditService {
   }
 
   /**
-   * Filters and paging of an audit log read. The action filter is free text in the
-   * request: it is stored only when it is an access audit action or, for the
-   * assessment changes, an action name that matched entries. The database compares
-   * it ignoring case and trailing spaces, so a match alone does not make it a name.
+   * Build the details of an audit log read. The action filter is free text, so it
+   * is stored only when it is a known action: an access audit action, or a name
+   * that matched assessment changes. SQL Server ignores case and trailing spaces
+   * when it compares, so the name pattern is checked too.
    */
   private describeAuditLogRead(read: AuditLogRead): AccessAuditDetails {
     const { action, changedBy, dateFrom, dateTo, page, limit } = read.query ?? {};
     const details: AccessAuditDetails = this.describeFilters({ changedBy, page, limit });
-    const isKnownAction = read.source
-      ? ACCESS_AUDIT_ACTIONS.includes(action as AccessAuditAction)
-      : Boolean(read.total);
+    const isAccessAction =
+      read.source !== undefined && ACCESS_AUDIT_ACTIONS.includes(action as AccessAuditAction);
+    // Any other action can only match assessment changes, if the read includes them
+    const matchedChanges =
+      !isAccessAction && read.source !== ACCESS_AUDIT_SOURCE && Boolean(read.total);
+    const isKnownAction = isAccessAction || matchedChanges;
 
     if (read.source) {
       details.source = read.source;
@@ -385,11 +380,7 @@ export class AccessAuditService {
     return serialized;
   }
 
-  /**
-   * A unique violation on the event id means the web client sent a report with an id
-   * that is already stored. Returns that entry, or null when the write failed for
-   * any other reason or the entry cannot be read.
-   */
+  /** Get the stored entry when the write failed on the unique event id. Null for any other failure. */
   private async findStoredReport(eventId: string, error: unknown): Promise<ReportIdentity | null> {
     const isUniqueViolation =
       error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -411,7 +402,7 @@ export class AccessAuditService {
     error: unknown,
   ): ServiceUnavailableException {
     this.logger.error(
-      `Access audit entry not stored (${action}, ${context}): ${this.describeFailure(error)}`,
+      `Access audit entry not stored (${action}, ${context}): ${describeFailure(error)}`,
     );
 
     return new ServiceUnavailableException({
@@ -420,14 +411,14 @@ export class AccessAuditService {
       error: 'AUDIT_LOG_UNAVAILABLE',
     });
   }
+}
 
-  /** Error class and code only: database messages can echo the rejected values. */
-  private describeFailure(error: unknown): string {
-    if (!(error instanceof Error)) {
-      return 'UnknownError';
-    }
-
-    const code = (error as { code?: unknown }).code;
-    return typeof code === 'string' ? `${error.name} ${code}` : error.name;
+/** Error name and code only. Database messages can contain the rejected values. */
+export function describeFailure(error: unknown): string {
+  if (!(error instanceof Error)) {
+    return 'UnknownError';
   }
+
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'string' ? `${error.name} ${code}` : error.name;
 }
