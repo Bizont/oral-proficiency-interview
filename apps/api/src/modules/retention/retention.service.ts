@@ -1,6 +1,7 @@
 import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../../prisma/prisma.service';
+import { describeFailure } from '../audit/access-audit.service';
 import { createStorageAdapter } from '../audio/storage/storage.factory';
 import { StorageAdapter } from '../audio/storage/storage.interface';
 // import { ReportsService } from '../reports/reports.service';
@@ -150,8 +151,9 @@ export class RetentionService {
   /**
    * Purge all assessment data and audio files for a given cycle.
    * Audio files are deleted first — if any fail, the purge aborts before touching the DB.
+   * `accessAuditLogsPurged` is false when the deletion of the cycle's access audit logs did not finish.
    */
-  async purgeCycleData(cycleId: number): Promise<{ purgedAssessments: number; purgedAudioFiles: number; purgedStudents: number }> {
+  async purgeCycleData(cycleId: number): Promise<{ purgedAssessments: number; purgedAudioFiles: number; purgedStudents: number; accessAuditLogsPurged: boolean }> {
     // 1. Delete ALL files from storage (catches orphans too)
     const allKeys = await this.storageAdapter.listObjects();
     let purgedAudioFiles = 0;
@@ -254,12 +256,13 @@ export class RetentionService {
     });
 
     // 3. Delete the cycle's access audit logs
-    await this.purgeAccessAuditLogs(cycleId);
+    const accessAuditLogsPurged = await this.purgeAccessAuditLogs(cycleId);
 
     return {
       purgedAssessments: purgeResult.purgedAssessments,
       purgedStudents: purgeResult.purgedStudents,
       purgedAudioFiles,
+      accessAuditLogsPurged,
     };
   }
 
@@ -269,10 +272,13 @@ export class RetentionService {
    * delete inside the transaction could exceed its timeout.
    *
    * A failure is logged and not rethrown: the cycle data is already deleted at this
-   * point, and the caller must still be able to record the reset. The remaining rows
-   * are deleted the next time the cycle is purged.
+   * point, and the caller must still be able to record the reset. The rows left behind
+   * stay until the scheduled purge deletes them, which happens only if the cycle has a
+   * retention period and it has expired.
+   *
+   * Resolves to false when the deletion did not finish.
    */
-  private async purgeAccessAuditLogs(cycleId: number): Promise<void> {
+  private async purgeAccessAuditLogs(cycleId: number): Promise<boolean> {
     try {
       let deleted: number;
 
@@ -283,8 +289,13 @@ export class RetentionService {
         });
         deleted = result.count;
       } while (deleted === ACCESS_AUDIT_PURGE_BATCH_SIZE);
+
+      return true;
     } catch (error) {
-      this.logger.error(`Failed to delete access audit logs for cycle ${cycleId}: ${error}`);
+      this.logger.error(
+        `Failed to delete access audit logs for cycle ${cycleId}: ${describeFailure(error)}`,
+      );
+      return false;
     }
   }
 
@@ -409,6 +420,8 @@ export class RetentionService {
           purgedAudioFiles: purgeResult.purgedAudioFiles,
           details: JSON.stringify({
             completedAt: new Date().toISOString(),
+            // Present only when the deletion of the access audit logs did not finish
+            ...(!purgeResult.accessAuditLogsPurged && { accessAuditLogsPurged: false }),
           }),
         },
       });

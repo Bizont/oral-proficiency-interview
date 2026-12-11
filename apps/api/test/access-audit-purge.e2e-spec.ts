@@ -80,6 +80,18 @@ describe('Cycle purge and the access audit log (e2e)', () => {
       });
     });
 
+    it('should stop at an empty batch when every batch before it was full', async () => {
+      prisma.accessAuditLog.deleteMany
+        .mockResolvedValueOnce({ count: batchSize })
+        .mockResolvedValueOnce({ count: batchSize })
+        .mockResolvedValueOnce({ count: 0 })
+        .mockResolvedValue({ count: batchSize });
+
+      await service.purgeCycleData(cycleId);
+
+      expect(prisma.accessAuditLog.deleteMany).toHaveBeenCalledTimes(3);
+    });
+
     it('should delete the access audit logs after the cycle data', async () => {
       await service.purgeCycleData(cycleId);
 
@@ -88,16 +100,59 @@ describe('Cycle purge and the access audit log (e2e)', () => {
       expect(transactionOrder).toBeLessThan(deleteOrder);
     });
 
+    it('should report that the access audit logs were deleted', async () => {
+      prisma.accessAuditLog.deleteMany
+        .mockResolvedValueOnce({ count: batchSize })
+        .mockResolvedValueOnce({ count: 12 });
+
+      await expect(service.purgeCycleData(cycleId)).resolves.toEqual({
+        ...purgeCounts,
+        purgedAudioFiles: 0,
+        accessAuditLogsPurged: true,
+      });
+
+      expect(logError).not.toHaveBeenCalled();
+    });
+
     it('should finish the purge when the access audit logs cannot be deleted', async () => {
       prisma.accessAuditLog.deleteMany.mockRejectedValue(new Error('Connection lost'));
 
       await expect(service.purgeCycleData(cycleId)).resolves.toEqual({
         ...purgeCounts,
         purgedAudioFiles: 0,
+        accessAuditLogsPurged: false,
       });
 
       expect(logError).toHaveBeenCalledTimes(1);
       expect(logError.mock.calls[0][0]).toContain(`cycle ${cycleId}`);
+    });
+
+    it('should finish the purge when a later batch cannot be deleted', async () => {
+      prisma.accessAuditLog.deleteMany
+        .mockResolvedValueOnce({ count: batchSize })
+        .mockRejectedValueOnce(new Error('Connection lost'));
+
+      await expect(service.purgeCycleData(cycleId)).resolves.toEqual({
+        ...purgeCounts,
+        purgedAudioFiles: 0,
+        accessAuditLogsPurged: false,
+      });
+
+      expect(prisma.accessAuditLog.deleteMany).toHaveBeenCalledTimes(2);
+      expect(logError).toHaveBeenCalledTimes(1);
+    });
+
+    it('should log the class and code of the failure, not its message', async () => {
+      const failure = Object.assign(new Error('Statement rejected: Sample Student'), {
+        code: 'P2010',
+      });
+      prisma.accessAuditLog.deleteMany.mockRejectedValue(failure);
+
+      await service.purgeCycleData(cycleId);
+
+      expect(logError).toHaveBeenCalledWith(
+        `Failed to delete access audit logs for cycle ${cycleId}: Error P2010`,
+      );
     });
 
     it('should not hide a failure of the cycle data deletion', async () => {
@@ -122,6 +177,12 @@ describe('Cycle purge and the access audit log (e2e)', () => {
       });
     };
 
+    const recordedDetails = (): Record<string, unknown> => {
+      expect(prisma.systemAuditLog.create).toHaveBeenCalledTimes(1);
+      const [[{ data }]] = prisma.systemAuditLog.create.mock.calls;
+      return JSON.parse(data.details);
+    };
+
     it('should record the reset once the access audit logs are deleted', async () => {
       await service.startReset(cycleId, userId);
       const status = await waitForReset();
@@ -143,6 +204,63 @@ describe('Cycle purge and the access audit log (e2e)', () => {
         data: { isActive: false },
       });
       expectResetRecorded();
+    });
+
+    it('should leave the reset record unmarked when the access audit logs are deleted', async () => {
+      prisma.accessAuditLog.deleteMany
+        .mockResolvedValueOnce({ count: batchSize })
+        .mockResolvedValueOnce({ count: 12 });
+
+      await service.startReset(cycleId, userId);
+      const status = await waitForReset();
+
+      expect(status.status).toBe('completed');
+      expect(recordedDetails()).toEqual({ completedAt: expect.any(String) });
+    });
+
+    it('should mark the reset record when the access audit logs cannot be deleted', async () => {
+      prisma.accessAuditLog.deleteMany.mockRejectedValue(new Error('Connection lost'));
+
+      await service.startReset(cycleId, userId);
+      const status = await waitForReset();
+
+      expect(status.status).toBe('completed');
+      expect(recordedDetails()).toEqual({
+        completedAt: expect.any(String),
+        accessAuditLogsPurged: false,
+      });
+    });
+
+    it('should mark the reset record when a later batch cannot be deleted', async () => {
+      prisma.accessAuditLog.deleteMany
+        .mockResolvedValueOnce({ count: batchSize })
+        .mockRejectedValueOnce(new Error('Connection lost'));
+
+      await service.startReset(cycleId, userId);
+      const status = await waitForReset();
+
+      expect(status.status).toBe('completed');
+      expect(recordedDetails()).toEqual({
+        completedAt: expect.any(String),
+        accessAuditLogsPurged: false,
+      });
+    });
+
+    it('should keep the mark out of the reset status', async () => {
+      prisma.accessAuditLog.deleteMany.mockRejectedValue(new Error('Connection lost'));
+
+      await service.startReset(cycleId, userId);
+      const status = await waitForReset();
+
+      expect(status).toEqual({
+        status: 'completed',
+        cycleId,
+        cycleName: 'Test cycle',
+        startedAt: expect.any(Date),
+        completedAt: expect.any(Date),
+        ...purgeCounts,
+        purgedAudioFiles: 0,
+      });
     });
   });
 });
