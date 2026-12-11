@@ -1073,10 +1073,10 @@ async function downloadRecording(recording: AudioRecording) {
   }
 }
 
-// Recordings with a playback in progress. Pausing and resuming stay within the same playback.
+// Recordings being played (pause and resume count as the same playback)
 const playbacksInProgress = new Set<number>();
 
-/** Reports a playback once, when the player starts it. A replay after the end is a new playback. */
+// Report a playback once, when it starts; playing again after the end is a new playback
 function onPlaybackStarted(recording: AudioRecording) {
   if (playbacksInProgress.has(recording.id)) return;
 

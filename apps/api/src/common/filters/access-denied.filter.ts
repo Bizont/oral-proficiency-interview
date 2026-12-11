@@ -12,8 +12,8 @@ const INTEGER = /^\d{1,15}$/;
 type AuthenticatedRequest = FastifyRequest & { user?: AccessAuditPrincipal };
 
 /**
- * Records an access audit entry when an authenticated caller is refused for lack
- * of permission. The response is the one the request would get without this filter.
+ * Writes an ACCESS_DENIED entry when an authenticated caller gets a 403 for lack
+ * of permission. The response is not changed.
  */
 @Catch(ForbiddenException)
 export class AccessDeniedFilter extends BaseExceptionFilter {
@@ -27,9 +27,9 @@ export class AccessDeniedFilter extends BaseExceptionFilter {
   }
 
   catch(exception: ForbiddenException, host: ArgumentsHost): void {
-    // Nest does not wait for a filter, so this chain must never reject.
+    // Nest does not await filters, so this chain must never reject
     this.recordDenial(exception, host)
-      // The denial stands when its entry cannot be stored. The audit service logs the failure.
+      // Still send the 403 if the entry cannot be stored (the audit service logs the failure)
       .catch(() => undefined)
       .then(() => super.catch(exception, host))
       .catch((error: unknown) => {
@@ -44,7 +44,7 @@ export class AccessDeniedFilter extends BaseExceptionFilter {
     }
 
     const request = host.switchToHttp().getRequest<AuthenticatedRequest>();
-    // Without an authenticated caller the request failed authentication, not authorization.
+    // No user means the request failed authentication, not authorization
     if (exception instanceof WorkflowForbiddenException || !request.user) {
       return;
     }
@@ -60,7 +60,7 @@ export class AccessDeniedFilter extends BaseExceptionFilter {
     });
   }
 
-  /** Denial category: the error code of the response when it has one. */
+  /** Use the error code of the response as the reason, FORBIDDEN by default. */
   private describeReason(exception: ForbiddenException): string {
     const response = exception.getResponse();
     const error = typeof response === 'object' ? (response as { error?: unknown }).error : null;
@@ -68,7 +68,7 @@ export class AccessDeniedFilter extends BaseExceptionFilter {
     return typeof error === 'string' && REASON_CODE.test(error) ? error : DEFAULT_REASON;
   }
 
-  /** Method and route template, without the global prefix and never with the requested URL. */
+  /** Method and route template without the global prefix. Never the requested URL. */
   private describeOperation(request: AuthenticatedRequest): string {
     const route = request.routeOptions?.url;
     if (!route) {
@@ -83,7 +83,7 @@ export class AccessDeniedFilter extends BaseExceptionFilter {
     return `${request.method} ${path}`;
   }
 
-  /** Numeric route parameters, such as the id of the requested record. */
+  /** Keep the numeric route params, such as the id of the requested record. */
   private collectIdentifiers(params: unknown): AccessAuditDetails {
     const identifiers: AccessAuditDetails = {};
 

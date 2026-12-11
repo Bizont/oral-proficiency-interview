@@ -21,7 +21,7 @@ const EVENT_FIELDS: readonly EventField[] = [
   'loadedCount',
 ];
 
-/** Roles that can open each search screen, as set on the route that loads its rows. */
+// Roles allowed on each search screen, the same as on the route that loads its rows
 const SEARCH_SCREEN_ROLES: Record<StudentSearchScreen, readonly string[]> = {
   STUDENT_MANAGEMENT: ['ADMIN'],
   DATA_VERIFICATION: ['ADMIN', 'COORDINATOR'],
@@ -31,26 +31,26 @@ const SEARCH_SCREEN_ROLES: Record<StudentSearchScreen, readonly string[]> = {
   CLASS_SUMMARY: ['EVALUATOR', 'COORDINATOR', 'ADMIN'],
 };
 
-/** Search screens that show the students of a single class. */
+// Search screens that show the students of one class
 const CLASS_SEARCH_SCREENS: readonly StudentSearchScreen[] = [
   'CLASS_VIEW',
   'CLASS_STUDENTS',
   'CLASS_SUMMARY',
 ];
 
-/** Class screens whose rows an evaluator only obtains for an assigned class. */
+// Class screens an evaluator can only open for an assigned class
 const ASSIGNED_CLASS_SCREENS: readonly StudentSearchScreen[] = ['CLASS_VIEW', 'CLASS_STUDENTS'];
 
-/** Roles that reach every class without an assignment. */
+// Roles that can open any class
 const FULL_ACCESS_ROLES: readonly string[] = ['COORDINATOR', 'ADMIN'];
 
 const ASSESSMENT_FORM_SCREEN = 'ASSESSMENT_FORM';
 const CLASS_SUMMARY_SCREEN = 'CLASS_SUMMARY';
 
 /**
- * Stores the access audit entries of events reported by the web client. The actor
- * is the authenticated user, and the assessment, student and cycle of an entry are
- * read from the reported recording or class: the report is not trusted for them.
+ * Stores the access events reported by the web client. The actor is the
+ * authenticated user. The assessment, student and cycle are looked up from the
+ * reported recording or class, never taken from the report.
  */
 @Injectable()
 export class AccessAuditReportService {
@@ -74,8 +74,8 @@ export class AccessAuditReportService {
   }
 
   /**
-   * A playback or a download started in the web client. The user must be allowed
-   * to obtain the recording: a refusal is a denied access, not a playback.
+   * Playback or download of a recording. If the user cannot access the recording
+   * the lookup throws 403, which is logged as a denied access.
    */
   private async recordRecordingEvent(user: AuthUser, event: AccessEventDto): Promise<void> {
     this.assertOnlyFields(event, ['recordingId']);
@@ -97,9 +97,9 @@ export class AccessAuditReportService {
   }
 
   /**
-   * A search over the rows loaded in a table of students. The entry keeps how many
-   * rows matched and how many were loaded, never the text of the search. The user
-   * must be allowed to load the rows of the screen: a refusal is a denied access.
+   * Search in a table of students. The entry stores how many rows matched and how
+   * many were loaded, never the search text. The user must be allowed to load the
+   * rows of the screen.
    */
   private async recordStudentSearch(user: AuthUser, event: AccessEventDto): Promise<void> {
     this.assertOnlyFields(event, ['screen', 'classId', 'recordCount', 'loadedCount']);
@@ -137,7 +137,7 @@ export class AccessAuditReportService {
     });
   }
 
-  /** A CSV export or a print started from the class summary screen. */
+  /** CSV export or print of the class summary. */
   private async recordClassSummaryExport(user: AuthUser, event: AccessEventDto): Promise<void> {
     const isCsv = event.action === 'EXPORT_CLASS_SUMMARY_CSV';
     this.assertOnlyFields(event, isCsv ? ['classId', 'recordCount'] : ['classId']);
@@ -168,8 +168,8 @@ export class AccessAuditReportService {
   }
 
   /**
-   * Cycle of the class of a search. On the screens that list the classes assigned
-   * to an evaluator, a user without full access must be assigned to the class.
+   * Get the cycle of the searched class. On the screens limited to assigned
+   * classes, an evaluator must be assigned to the class.
    */
   private async findSearchedClassCycle(
     user: AuthUser,
@@ -200,7 +200,7 @@ export class AccessAuditReportService {
     return roles.some((role) => user.roles?.includes(role));
   }
 
-  /** Cycle of a reported class. The class has to exist. */
+  /** Get the cycle of a class. Throws 404 if the class does not exist. */
   private async findClassCycle(classId: number): Promise<number> {
     const reportedClass = await this.prisma.class.findUnique({
       where: { id: classId },
@@ -226,7 +226,7 @@ export class AccessAuditReportService {
     return value as NonNullable<AccessEventDto[F]>;
   }
 
-  /** Each action takes its own fields. A report that carries any other is rejected. */
+  /** Reject fields that do not belong to the reported action. */
   private assertOnlyFields(event: AccessEventDto, allowed: readonly EventField[]): void {
     const unexpected = EVENT_FIELDS.find(
       (field) => !allowed.includes(field) && event[field] !== undefined && event[field] !== null,

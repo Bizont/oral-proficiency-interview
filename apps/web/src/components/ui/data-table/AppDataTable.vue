@@ -164,7 +164,7 @@ const props = withDefaults(defineProps<{
   rowKey?: string;
   selectable?: boolean;
   selectedKeys?: (string | number)[];
-  /** Set on a table of students: its searches are reported to the access audit log. */
+  /** Set on student tables to report their searches to the access audit log. */
   searchAudit?: StudentSearchContext;
 }>(), {
   searchPlaceholder: 'Search...',
@@ -277,15 +277,15 @@ watch(totalPages, (pages) => {
   }
 });
 
-// A search is complete once its text stays unchanged for this long, or the user leaves the field.
+// Debounce before a search is reported (blur and Enter report it right away)
 const SEARCH_SETTLE_MS = 1000;
 let searchSettleTimer: ReturnType<typeof setTimeout> | undefined;
-// Kept to tell a new search from the same one applied again when the rows refresh.
+// Last reported search, so a data refresh does not report it again
 let reportedSearch = '';
-// Set when the user comes back to the search field: Enter then repeats a search with the same text.
+// Set on focus, so Enter can report the same text again
 let isSearchFieldRevisited = false;
 
-/** Reports the search in place with its number of matches. The text is not part of the report. */
+/** Report the current search with its match count. The search text is never sent. */
 function reportSearch() {
   clearTimeout(searchSettleTimer);
 
@@ -310,9 +310,8 @@ function onSearchFocus() {
   isSearchFieldRevisited = true;
 }
 
-/** Enter completes the search. After coming back to the field it reports the same text again. */
 function onSearchEnter(event: KeyboardEvent) {
-  // Enter that confirms a composed character does not complete the search
+  // Ignore Enter while an IME composition is in progress
   if (event.isComposing) {
     return;
   }

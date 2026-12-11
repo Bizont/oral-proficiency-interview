@@ -74,7 +74,7 @@ export class StudentsController {
   ) {
     const student = await this.studentsService.updateStudent(id, dto, user.id);
 
-    // The response carries the full record, even when nothing was changed
+    // PATCH returns the full record, so it counts as a view even if nothing changed
     await this.accessAuditService.logStudentView(user, 'PATCH /admin/students/:id', id);
 
     return student;
@@ -90,7 +90,7 @@ export class StudentsController {
   ) {
     const student = await this.studentsService.updateStudentEnrollment(id, dto, user.id);
 
-    // The response carries the full record, even when nothing was changed
+    // PATCH returns the full record, so it counts as a view even if nothing changed
     await this.accessAuditService.logStudentView(user, 'PATCH /admin/students/:id/enrollment', id);
 
     return student;

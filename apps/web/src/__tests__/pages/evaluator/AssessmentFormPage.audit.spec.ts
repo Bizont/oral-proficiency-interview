@@ -216,7 +216,7 @@ describe('AssessmentFormPage access audit', () => {
     });
   });
 
-  it('tracks the playback of each recording on its own', async () => {
+  it('tracks the playback of each recording separately', async () => {
     wrapper = await mountPage();
 
     await player(wrapper, 71).trigger('playing');

@@ -23,11 +23,11 @@ interface RouteCase {
   /** Request path with the fixture ids filled in. */
   path: () => string;
   body?: object;
-  /** Callers the route authorizes. The others are rejected with 403. */
+  /** Callers allowed on the route. The others get a 403. */
   allowed: Caller[];
   /** Columns expected in the stored entry, besides the actor and the context. */
   entry: (caller: Caller) => Partial<AccessAuditLog>;
-  /** The route serves the recording of the fixture assessment. */
+  /** The route needs the recording of the fixture assessment. */
   needsRecording?: boolean;
 }
 
@@ -36,7 +36,7 @@ describe('Access audit log on student data routes (e2e)', () => {
   let prisma: PrismaService;
 
   const clientSubject = 'access-audit-routes@clients';
-  // Unsigned placeholder: mock authentication only reads the claims.
+  // Unsigned token: mock auth only reads the claims
   const mockClientToken = [{ alg: 'none' }, { sub: clientSubject, gty: 'client-credentials' }, {}]
     .map((part) => Buffer.from(JSON.stringify(part)).toString('base64url'))
     .join('.');
@@ -53,15 +53,15 @@ describe('Access audit log on student data routes (e2e)', () => {
   let classmateId: number;
   const studentIds: number[] = [];
   let assessmentId: number;
-  // A recording of the assessment, with its file in the audio storage.
+  // Recording of the assessment, with its file in audio storage
   let recordingId: number;
   let storageKey: string;
-  // A class with one student in a cycle that is not the active one.
+  // Class with one student in a cycle that is not active
   let closedCycleId: number;
   let closedClassId: number;
   let closedStudentId: number;
 
-  /** Rows of the evaluator lists, which only cover the caller's own classes. */
+  // The evaluator lists only cover the caller's own classes
   const ownClassRows = (caller: Caller) => (caller === 'EVALUATOR' ? 2 : 0);
 
   const routes: RouteCase[] = [
@@ -143,7 +143,7 @@ describe('Access audit log on student data routes (e2e)', () => {
       route: 'GET /evaluator/class-view',
       path: () => '/evaluator/class-view',
       allowed: ['ADMIN', 'COORDINATOR', 'EVALUATOR'],
-      // Coordinators and admins get every class of the cycle, one page at a time.
+      // Coordinators and admins get every class of the cycle, one page at a time
       entry: (caller) => ({
         action: 'ACCESS_STUDENT_LIST',
         cycleId,
@@ -241,7 +241,7 @@ describe('Access audit log on student data routes (e2e)', () => {
       route: 'GET /audit/system',
       path: () => '/audit/system',
       allowed: ['ADMIN', 'CLIENT'],
-      // The history also holds rows that do not belong to this suite.
+      // The history also has rows from outside this suite
       entry: () => ({ action: 'EXPORT_AUDIT_LOG', recordCount: expect.any(Number) }),
     },
     {
@@ -271,7 +271,7 @@ describe('Access audit log on student data routes (e2e)', () => {
       : pending.set('X-Mock-User-Id', String(userIds[caller]));
   };
 
-  /** Uploads a recording of the fixture assessment. Its file goes to the audio storage. */
+  // Upload a recording for the fixture assessment (its file goes to audio storage)
   const addRecording = async () => {
     const upload = await request(app.getHttpServer())
       .post(`/api/v1/assessments/${assessmentId}/audio`)
@@ -282,7 +282,7 @@ describe('Access audit log on student data routes (e2e)', () => {
     storageKey = upload.body.storageKey;
   };
 
-  /** Removing the recording through the API also removes its file from the audio storage. */
+  // Delete through the API so the file is removed from audio storage too
   const removeRecording = async () => {
     await send(
       'DELETE /assessments/:assessmentId/audio/:recordingId',
@@ -301,7 +301,6 @@ describe('Access audit log on student data routes (e2e)', () => {
 
   const detailsOf = (entry: AccessAuditLog) => JSON.parse(entry.details as string);
 
-  /** Entries written for this suite's callers after the given entry. */
   const entriesAfter = (entryId: number) =>
     prisma.accessAuditLog.findMany({
       where: {
@@ -337,7 +336,7 @@ describe('Access audit log on student data routes (e2e)', () => {
     return student.id;
   };
 
-  /** Removes what this suite creates, including leftovers of an interrupted run. */
+  // Remove the fixtures of this suite, including leftovers from an interrupted run
   const removeFixtures = async () => {
     const ownUsers = await prisma.user.findMany({
       where: { email: { in: CALLERS.map(userEmail) } },
@@ -350,7 +349,7 @@ describe('Access audit log on student data routes (e2e)', () => {
       where: { OR: [{ actorUserId: { in: ownUserIds } }, { actorSubject: clientSubject }] },
     });
     await prisma.manualEditAuditLog.deleteMany({ where: { changedBy: { in: ownUserIds } } });
-    // Removing an assessment also removes its scores, notes and change history.
+    // Deleting an assessment also deletes its scores, notes and change history
     await prisma.assessment.deleteMany({ where: { student: { school: ownSchools } } });
     await prisma.evaluatorAssignment.deleteMany({ where: { class: { school: ownSchools } } });
     await prisma.classStudent.deleteMany({ where: { class: { school: ownSchools } } });
@@ -368,7 +367,7 @@ describe('Access audit log on student data routes (e2e)', () => {
       imports: [AppModule],
     }).compile();
 
-    // Denied requests are recorded with the route matched by Fastify, the adapter the API runs on.
+    // Same adapter as the API: denials are recorded with the route Fastify matched
     app = moduleFixture.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
     await app.register(multipart);
     app.useGlobalPipes(
@@ -384,7 +383,7 @@ describe('Access audit log on student data routes (e2e)', () => {
     await createUser('COORDINATOR');
     await createUser('EVALUATOR');
 
-    // The routes read the active cycle, so this suite's cycle is the only active one while it runs.
+    // The routes read the active cycle, so only this suite's cycle is active while it runs
     const activeCycles = await prisma.assessmentCycle.findMany({ where: { isActive: true } });
     previouslyActiveCycleIds = activeCycles.map((cycle) => cycle.id);
     await prisma.assessmentCycle.updateMany({
@@ -746,7 +745,7 @@ describe('Access audit log on student data routes (e2e)', () => {
       expect(JSON.parse(entries[0].details as string)).toEqual({ schoolId, classId });
     });
 
-    it('should answer a list for a cycle id that matches no record', async () => {
+    it('should return an empty list for a cycle id that matches no record', async () => {
       const lastId = await lastEntryId();
 
       const response = await send(
@@ -803,7 +802,7 @@ describe('Access audit log on student data routes (e2e)', () => {
       const entries = await entriesAfter(lastId);
       expect(response.body.assessments).toEqual([]);
       expect(entries).toHaveLength(1);
-      // Without a delivered row there is nothing to take the cycle from.
+      // No rows returned, so there is nothing to take the cycle from
       expect(entries[0]).toMatchObject({ recordCount: 0, cycleId: null });
       expect(JSON.parse(entries[0].details as string)).toEqual({
         schoolId,
@@ -815,7 +814,7 @@ describe('Access audit log on student data routes (e2e)', () => {
   });
 
   describe('Class lists', () => {
-    it('should answer 404 and record nothing for a class that does not exist', async () => {
+    it('should return 404 and record nothing for a class that does not exist', async () => {
       const lastId = await lastEntryId();
 
       const response = await send(
@@ -916,7 +915,7 @@ describe('Access audit log on student data routes (e2e)', () => {
       error: 'NOT_ASSIGNED',
     };
 
-    /** Denials of any caller, including one that could not be identified. */
+    // Denials from any caller, including unidentified ones
     const denialCountAfter = (entryId: number) =>
       prisma.accessAuditLog.count({ where: { id: { gt: entryId }, action: 'ACCESS_DENIED' } });
 
@@ -1135,7 +1134,7 @@ describe('Access audit log on student data routes (e2e)', () => {
       expect(await entriesAfter(lastId)).toHaveLength(0);
     });
 
-    describe('Workflow rules answered with 403', () => {
+    describe('Workflow rules that return 403', () => {
       it.each([
         {
           state: 'not approved yet',
@@ -1206,7 +1205,7 @@ describe('Access audit log on student data routes (e2e)', () => {
         },
       );
 
-      describe('on a completed assessment', () => {
+      describe('On a completed assessment', () => {
         beforeEach(async () => {
           await prisma.assessment.update({
             where: { id: assessmentId },
@@ -1391,7 +1390,7 @@ describe('Access audit log on student data routes (e2e)', () => {
       expect(detailsOf(entries[0])).toEqual(filters);
     });
 
-    it('should answer a read filtered by an assessment that no record can have', async () => {
+    it('should return an empty result for an out-of-range assessment id', async () => {
       const lastId = await lastEntryId();
 
       const response = await send(
@@ -1407,7 +1406,7 @@ describe('Access audit log on student data routes (e2e)', () => {
     });
 
     it.each(['north%20star', 'NORTH_STAR'])(
-      'should leave the action filter %s, which is not the action of any entry, out of the entry',
+      'should not store the unknown action filter %s',
       async (action) => {
         const lastId = await lastEntryId();
 
@@ -1425,10 +1424,10 @@ describe('Access audit log on student data routes (e2e)', () => {
     );
 
     it.each([
-      ['in another case', 'assessment_start'],
-      ['followed by spaces', `ASSESSMENT_START${'%20'.repeat(1000)}`],
+      ['in a different case', 'assessment_start'],
+      ['with trailing spaces', `ASSESSMENT_START${'%20'.repeat(1000)}`],
     ])(
-      'should leave the action of the entries written %s out of the entry',
+      'should not store an action filter written %s',
       async (_variant, action) => {
         const lastId = await lastEntryId();
 
@@ -1462,7 +1461,7 @@ describe('Access audit log on student data routes (e2e)', () => {
       });
     });
 
-    it('should keep the access entries out of the listings that existed', async () => {
+    it('should not include access entries in the change listings, the progress report or the system history', async () => {
       await send('GET /assessments/:id', `/assessments/${assessmentId}`, 'EVALUATOR').expect(200);
       await send('GET /audit/logs', `/audit/logs?assessmentId=${assessmentId}`, 'ADMIN').expect(
         200,
@@ -1515,7 +1514,7 @@ describe('Access audit log on student data routes (e2e)', () => {
         'EVALUATOR',
       );
 
-    it('should deliver the file as before', async () => {
+    it('should still serve the recording file', async () => {
       const response = await download(storageKey).buffer(true).expect(200);
 
       expect(response.headers['content-type']).toBe('audio/mpeg');
@@ -1545,7 +1544,7 @@ describe('Access audit log on student data routes (e2e)', () => {
   describe('Assessment start', () => {
     let startedId: number | undefined;
 
-    // The counts of the other tests do not expect the assessment started here.
+    // Remove the started assessment so it does not affect the counts of other tests
     afterEach(async () => {
       if (startedId !== undefined) {
         await prisma.assessment.delete({ where: { id: startedId } });

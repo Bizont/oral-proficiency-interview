@@ -227,10 +227,10 @@ describe('reportAccess', () => {
 
   describe.each([
     ['a network error', 'network'],
-    ['a 500 answer', 500],
-    ['a 503 answer', 503],
-    ['a 401 answer', 401],
-    ['a 429 answer', 429],
+    ['a 500 response', 500],
+    ['a 503 response', 503],
+    ['a 401 response', 401],
+    ['a 429 response', 429],
   ] as const)('after %s', (_label, failure) => {
     function fail(): void {
       if (failure === 'network') {
@@ -289,7 +289,7 @@ describe('reportAccess', () => {
   });
 
   it.each([400, 403, 404, 409])(
-    'drops a report answered with %i and does not send it again',
+    'drops a report rejected with %i and does not send it again',
     async (status) => {
       const { reportAccess } = await loadModule();
       respondWith(status);

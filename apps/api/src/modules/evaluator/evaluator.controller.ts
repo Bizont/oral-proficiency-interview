@@ -58,7 +58,7 @@ export class EvaluatorController {
         const filterSchoolId = schoolId ? parseInt(schoolId, 10) : undefined;
         const assignments = await this.evaluatorService.getAssignments(user.id, filterSchoolId);
 
-        // Every listed student row is counted once in the totals
+        // stats.totalStudents is the number of student rows in the response
         await this.accessAuditService.logStudentList(user, 'GET /evaluator/assignments', {
             cycleId: assignments.cycle.id,
             recordCount: assignments.stats.totalStudents,

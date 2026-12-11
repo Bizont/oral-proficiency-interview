@@ -72,7 +72,7 @@ describe('AppDataTable search audit', () => {
     vi.useRealTimers();
   });
 
-  it('never reports without searchAudit and filters the rows the same way as with it', async () => {
+  it('does not report without searchAudit and filters the rows the same way', async () => {
     wrapper = mountTable();
     const audited = mountTable({ searchAudit: { screen: 'STUDENT_MANAGEMENT' } });
 
@@ -205,7 +205,7 @@ describe('AppDataTable search audit', () => {
     );
   });
 
-  it('does not take Enter that confirms a composed character as the end of the search', async () => {
+  it('ignores Enter while an IME composition is in progress', async () => {
     wrapper = mountTable({ searchAudit: { screen: 'CLASS_VIEW', classId: 41 } });
     const input = searchInput(wrapper);
 

@@ -2,8 +2,8 @@ import { api, ApiError } from './api';
 import { useAuthStore } from '../stores/auth';
 
 /**
- * Query sent with the requests a screen repeats on a timer, so the access audit
- * log can tell them apart from the requests made by the user.
+ * Query added to the requests a screen repeats on a timer, so the access audit
+ * log can tell them apart from requests made by the user.
  */
 export const AUTO_REFRESH_QUERY = { refresh: 'auto' } as const;
 
@@ -15,15 +15,15 @@ export type StudentSearchScreen =
   | 'CLASS_STUDENTS'
   | 'CLASS_SUMMARY';
 
-/** A table of students whose searches are reported. `classId` is set when it shows one class. */
+/** Student table whose searches are reported. `classId` is set when it shows one class. */
 export interface StudentSearchContext {
   screen: StudentSearchScreen;
   classId?: number;
 }
 
 /**
- * An access to student data that the API cannot observe. A search carries the
- * number of rows it matched and the number of rows loaded, never its text.
+ * Access to student data that the API cannot see. A search only carries the
+ * number of matching rows and of loaded rows, never the search text.
  */
 export type AccessEvent =
   | { action: 'ACCESS_RECORDING_PLAY' | 'ACCESS_RECORDING_DOWNLOAD'; recordingId: number }
@@ -46,15 +46,15 @@ interface PendingReport {
 const ENDPOINT = '/audit/access-events';
 const STORAGE_KEY = 'opi.accessAudit.pending';
 
-/** Wait before each new attempt. The last value repeats until the report is accepted. */
+// Retry delays; the last one repeats until the report is accepted
 const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000, 60_000];
 
-/** Responses that a retry cannot change: the report is dropped. */
+// Statuses a retry cannot fix: the report is dropped
 const REJECTED_STATUSES = [400, 403, 404, 409];
 
 let pending: PendingReport[] = loadPending();
 let isSending = false;
-/** Attempts scheduled since a report was last delivered. */
+// Retries scheduled since the last delivered report
 let retryCount = 0;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -63,9 +63,9 @@ if (pending.length > 0) {
 }
 
 /**
- * Reports an access to the audit log without holding back the action that caused
- * it. A report that cannot be delivered stays pending for the browser tab and is
- * sent again, with the same event id, until the API accepts or rejects it.
+ * Report an access to the audit log without blocking the action that caused it.
+ * A report that cannot be sent stays pending for the browser tab and is retried
+ * with the same event id until the API accepts or rejects it.
  */
 export function reportAccess(event: AccessEvent): void {
   try {
@@ -81,13 +81,13 @@ export function reportAccess(event: AccessEvent): void {
     savePending();
     void sendPending();
   } catch {
-    // The reported action goes on when its report cannot be prepared
+    // Reporting must never break the user action
   }
 }
 
 /**
- * Version 4 UUID that identifies a report. `crypto.randomUUID` is missing in older
- * browsers and on pages served without HTTPS; `crypto.getRandomValues` is not.
+ * Version 4 UUID for a report. `crypto.randomUUID` is missing in older browsers
+ * and on pages served without HTTPS; `crypto.getRandomValues` is not.
  */
 function createEventId(): string {
   if (typeof crypto.randomUUID === 'function') {
@@ -115,7 +115,7 @@ async function sendPending(): Promise<void> {
       const isDelivered = await deliver(next.report);
       const others = pending.filter((item) => item !== next);
 
-      // A report that failed goes behind the others, so one that keeps failing does not hold them back
+      // Move a failed report to the back so it does not block the others
       pending = isDelivered ? others : [...others, next];
       savePending();
       if (!isDelivered) {
@@ -133,14 +133,14 @@ async function sendPending(): Promise<void> {
   }
 }
 
-/** Next pending report of the signed-in user. Reports of another user are never sent for them. */
+/** Next pending report of the signed-in user. Reports queued by another user wait for that user. */
 function nextReport(): PendingReport | undefined {
   const userId = useAuthStore().user?.id;
 
   return pending.find((item) => item.userId === userId);
 }
 
-/** Resolves to false when the report has to be sent again later. */
+/** Returns false when the report has to be retried later. */
 async function deliver(report: AccessEventReport): Promise<boolean> {
   try {
     await api.post(ENDPOINT, report);
@@ -174,11 +174,11 @@ function isPendingReport(item: unknown): item is PendingReport {
   return typeof candidate?.userId === 'number' && typeof candidate.report?.eventId === 'string';
 }
 
-/** Keeps the pending reports across a reload of the tab. Without storage they live in memory. */
+/** Persist the pending reports so they survive a tab reload. Without storage they stay in memory. */
 function savePending(): void {
   try {
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(pending));
   } catch {
-    // Storage is unavailable or full: the reports stay in memory
+    // Storage unavailable or full: keep the reports in memory
   }
 }

@@ -19,10 +19,10 @@ describe('Access audit log (e2e)', () => {
   let prisma: PrismaService;
   let accessAudit: AccessAuditService;
 
-  // Every entry written by this suite carries this context, so cleanup removes only its own rows.
+  // Unique context per run, so cleanup only deletes the rows of this suite
   const context = `TEST ${randomUUID()}`;
 
-  // Ids outside any real range: the table has no foreign keys, so they need no fixtures.
+  // Made-up ids: the table has no foreign keys, so no fixtures are needed
   const userId = 900001;
   const studentId = 900002;
   const assessmentId = 900003;

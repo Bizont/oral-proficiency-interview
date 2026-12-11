@@ -67,7 +67,7 @@ export class AssessmentsController {
             user.roles,
         );
 
-        // The response carries the full record, even when nothing was changed
+        // PATCH returns the full record, so it counts as a view even if nothing changed
         await this.accessAuditService.logAssessmentView(user, 'PATCH /assessments/:id', id);
 
         return assessment;

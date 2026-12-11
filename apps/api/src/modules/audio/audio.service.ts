@@ -285,8 +285,8 @@ export class AudioService {
   }
 
   /**
-   * Resolves a recording with its assessment, student and cycle for a user who may
-   * access the assessment, under the same rule as the routes that deliver the file.
+   * Get a recording with its assessment, student and cycle, under the same
+   * access rule as the routes that serve the file.
    */
   async getAccessibleRecording(recordingId: number, userId: number, userRoles: string[] = []) {
     const recording = await this.prisma.audioRecording.findUnique({

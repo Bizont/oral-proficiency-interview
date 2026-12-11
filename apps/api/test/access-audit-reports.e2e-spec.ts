@@ -31,7 +31,7 @@ const userEmail = (key: string) =>
 
 const CYCLE_NAME = 'Access Audit Reports';
 const SCHOOL_CODE = 'AA-REPORTS-1';
-// No record has this id.
+// No record has this id
 const MISSING_ID = 2147480101;
 const ROUTE = 'POST /audit/access-events';
 const OCCURRED_AT = '2026-11-20T15:30:00.000Z';
@@ -61,7 +61,7 @@ describe('Access events reported by the web client (e2e)', () => {
   let prisma: PrismaService;
 
   const clientSubject = 'access-audit-reports@clients';
-  // Unsigned placeholder: mock authentication only reads the claims.
+  // Unsigned token: mock auth only reads the claims
   const mockClientToken = [{ alg: 'none' }, { sub: clientSubject, gty: 'client-credentials' }, {}]
     .map((part) => Buffer.from(JSON.stringify(part)).toString('base64url'))
     .join('.');
@@ -72,9 +72,9 @@ describe('Access events reported by the web client (e2e)', () => {
   let otherClassId: number;
   let studentId: number;
   let assessmentId: number;
-  // A recording of the suite evaluator's assessment.
+  // Recording the suite evaluator can access
   let recordingId: number;
-  // A recording of an assessment the suite evaluator has no access to.
+  // Recording the suite evaluator cannot access
   let otherRecordingId: number;
 
   const report = (body: EventReport, caller: Caller = 'EVALUATOR') => {
@@ -127,7 +127,7 @@ describe('Access events reported by the web client (e2e)', () => {
     actorSubject: null,
   });
 
-  /** Columns of the entry stored for a report of the suite recording. */
+  // Expected entry for a report on the suite recording
   const recordingEntry = (caller: UserKey, action: string): Partial<AccessAuditLog> => ({
     action,
     origin: 'BROWSER',
@@ -145,7 +145,6 @@ describe('Access events reported by the web client (e2e)', () => {
   const lastEntryId = async () =>
     (await prisma.accessAuditLog.aggregate({ _max: { id: true } }))._max.id ?? 0;
 
-  /** Entries written for this suite's callers after the given entry. */
   const entriesAfter = (entryId: number) =>
     prisma.accessAuditLog.findMany({
       where: {
@@ -160,7 +159,7 @@ describe('Access events reported by the web client (e2e)', () => {
 
   const detailsOf = (entry: AccessAuditLog) => JSON.parse(entry.details as string);
 
-  /** The stored event id is compared without case: the column returns it in upper case. */
+  // SQL Server returns the event id in upper case
   const expectEventId = (entry: AccessAuditLog, eventId: unknown) =>
     expect(entry.eventId.toLowerCase()).toBe(String(eventId).toLowerCase());
 
@@ -172,7 +171,7 @@ describe('Access events reported by the web client (e2e)', () => {
     expect(response.text).toBe('');
   };
 
-  /** Removes what this suite creates, including leftovers of an interrupted run. */
+  // Remove the fixtures of this suite, including leftovers from an interrupted run
   const removeFixtures = async () => {
     const ownUsers = await prisma.user.findMany({
       where: { email: { in: USER_KEYS.map(userEmail) } },
@@ -184,7 +183,7 @@ describe('Access events reported by the web client (e2e)', () => {
     await prisma.accessAuditLog.deleteMany({
       where: { OR: [{ actorUserId: { in: ownUserIds } }, { actorSubject: clientSubject }] },
     });
-    // Removing an assessment also removes its recordings and change history.
+    // Deleting an assessment also deletes its recordings and change history
     await prisma.assessment.deleteMany({ where: { student: { school: ownSchool } } });
     await prisma.evaluatorAssignment.deleteMany({ where: { class: { school: ownSchool } } });
     await prisma.classStudent.deleteMany({ where: { class: { school: ownSchool } } });
@@ -214,7 +213,7 @@ describe('Access events reported by the web client (e2e)', () => {
     userIds[key] = user.id;
   };
 
-  /** A student enrolled in a class, with an assessment and one recording row. */
+  // Student enrolled in a class, with an assessment and one recording row
   const createAssessedStudent = async (
     schoolId: number,
     enrolledClassId: number,
@@ -254,7 +253,7 @@ describe('Access events reported by the web client (e2e)', () => {
       imports: [AppModule],
     }).compile();
 
-    // Denied requests are recorded with the route matched by Fastify, the adapter the API runs on.
+    // Same adapter as the API: denials are recorded with the route Fastify matched
     app = moduleFixture.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
     app.useGlobalPipes(
       new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
@@ -269,7 +268,7 @@ describe('Access events reported by the web client (e2e)', () => {
       await createUser(key);
     }
 
-    // A cycle that is not the active one: the entries take the cycle of the reported records.
+    // Not the active cycle: entries must take the cycle of the reported records
     const cycle = await prisma.assessmentCycle.create({
       data: {
         name: CYCLE_NAME,
@@ -473,7 +472,7 @@ describe('Access events reported by the web client (e2e)', () => {
       expect(detailsOf(entries[0])).toEqual({ reason: 'FORBIDDEN' });
     });
 
-    it('should answer 404 for a recording that does not exist and record nothing', async () => {
+    it('should return 404 for a recording that does not exist and record nothing', async () => {
       const lastId = await lastEntryId();
 
       const response = await report(playback({ recordingId: MISSING_ID }), 'ADMIN');
@@ -578,7 +577,7 @@ describe('Access events reported by the web client (e2e)', () => {
       },
     );
 
-    it('should answer an evaluator the same for a class that does not exist as for one not assigned', async () => {
+    it('should return the same 403 to an evaluator for a class that does not exist as for one not assigned', async () => {
       const response = await report(search({ classId: MISSING_ID }));
 
       expect(response.status).toBe(403);
@@ -693,7 +692,7 @@ describe('Access events reported by the web client (e2e)', () => {
       expect(await entriesAfter(lastId)).toHaveLength(0);
     });
 
-    it('should answer 404 for a class that does not exist and record nothing', async () => {
+    it('should return 404 for a class that does not exist and record nothing', async () => {
       const lastId = await lastEntryId();
 
       const response = await report(search({ classId: MISSING_ID }), 'ADMIN');
@@ -799,7 +798,7 @@ describe('Access events reported by the web client (e2e)', () => {
     it.each([
       ['a CSV export', () => csvExport({ classId: MISSING_ID })],
       ['a print', () => printExport({ classId: MISSING_ID })],
-    ])('should answer 404 for %s of a class that does not exist', async (_name, body) => {
+    ])('should return 404 for %s of a class that does not exist', async (_name, body) => {
       const lastId = await lastEntryId();
 
       const response = await report(body(), 'COORDINATOR');
@@ -1036,7 +1035,7 @@ describe('Access events reported by the web client (e2e)', () => {
   });
 
   describe('Write failure', () => {
-    it('should answer 503 and store nothing, then store the same report once', async () => {
+    it('should return 503 and store nothing, then store the same report once', async () => {
       jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
       jest
         .spyOn(prisma.accessAuditLog, 'create')
@@ -1071,7 +1070,7 @@ describe('Access events reported by the web client (e2e)', () => {
       ],
       ['the class of an export', () => csvExport(), () => jest.spyOn(prisma.class, 'findUnique')],
     ])(
-      'should answer 503 when %s cannot be read, then store the same report once',
+      'should return 503 when %s cannot be read, then store the same report once',
       async (_name, build, spyOnRead) => {
         jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
         const read: jest.SpyInstance = spyOnRead();
