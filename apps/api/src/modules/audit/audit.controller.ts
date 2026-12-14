@@ -5,7 +5,9 @@ import {
     Param,
     Query,
     ParseIntPipe,
+    StreamableFile,
 } from '@nestjs/common';
+import { Readable } from 'stream';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiQuery, ApiOkResponse, ApiParam } from '@nestjs/swagger';
 import { AuditService, AuditAction } from './audit.service';
 import { AccessAuditService } from './access-audit.service';
@@ -13,6 +15,7 @@ import { AccessAuditQueryService, MAX_COMBINED_ENTRIES, MAX_PAGE_SIZE } from './
 import {
     ACCESS_AUDIT_SOURCE,
     AUDIT_LOG_SOURCES,
+    CombinedAuditLogListing,
     AuditLogQuery,
     AuditLogSource,
     COMBINED_AUDIT_SOURCE,
@@ -91,7 +94,7 @@ export class AuditController {
      * source=ACCESS returns the access audit entries instead, with the same filters
      * and paging plus studentId.
      * source=ALL returns the assessment changes and the access audit entries together,
-     * in one response without paging.
+     * newest first, in pages of up to 100000 entries.
      */
     @Get('logs')
     @Scopes('audit:read')
@@ -116,7 +119,7 @@ export class AuditController {
     @ApiQuery({ name: 'studentId', required: false, type: 'integer', description: 'Filter by student ID. Applies with source only.', example: 120 })
     @ApiQuery({
         name: 'source', required: false, enum: AUDIT_LOG_SOURCES,
-        description: `ACCESS: access audit entries instead of assessment changes; action takes an access audit action and limit goes up to ${MAX_PAGE_SIZE}. ALL: both together in one response; page and limit are not accepted, and more than ${MAX_COMBINED_ENTRIES} matches returns 400 (narrow with dateFrom and dateTo).`,
+        description: `ACCESS: access audit entries instead of assessment changes; action takes an access audit action and limit goes up to ${MAX_PAGE_SIZE}. ALL: both together, newest first; limit defaults to ${MAX_COMBINED_ENTRIES}, its maximum, and meta.totalPages tells how many pages match.`,
     })
     @ApiOkResponse({
         description: 'Paginated audit logs with metadata',
@@ -212,13 +215,13 @@ export class AuditController {
         const logs = await this.readAuditLogs(selectedSource, query);
 
         await this.accessAuditService.logAuditLogRead(user, 'GET /audit/logs', {
-            recordCount: logs.data.length,
+            recordCount: 'data' in logs ? logs.data.length : logs.recordCount,
             total: logs.meta.total,
             source: selectedSource,
             query,
         });
 
-        return logs;
+        return 'data' in logs ? logs : this.toJsonResponse(logs);
     }
 
     private readAuditLogs(source: AuditLogSource | undefined, query: AuditLogQuery) {
@@ -230,6 +233,22 @@ export class AuditController {
             case undefined:
                 return this.auditService.getFilteredAuditLogs({ ...query, action: query.action as AuditAction });
         }
+    }
+
+    /** Write a page of the combined listing as the JSON body { data, meta }, one batch at a time. */
+    private toJsonResponse(listing: CombinedAuditLogListing): StreamableFile {
+        async function* writeJson() {
+            let isOpen = false;
+            for await (const batch of listing.batches) {
+                yield (isOpen ? ',' : '{"data":[') + batch.map((item) => JSON.stringify(item)).join(',');
+                isOpen = true;
+            }
+            yield `${isOpen ? '' : '{"data":['}],"meta":${JSON.stringify(listing.meta)}}`;
+        }
+
+        return new StreamableFile(Readable.from(writeJson(), { objectMode: false }), {
+            type: 'application/json; charset=utf-8',
+        });
     }
 
     /**

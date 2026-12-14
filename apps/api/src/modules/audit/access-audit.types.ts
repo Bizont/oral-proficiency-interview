@@ -191,8 +191,13 @@ export interface CombinedAuditLogItem extends Omit<AccessAuditLogItem, 'eventId'
   newValue: string | null;
 }
 
-/** Response of source=ALL: every matching entry in a single page. */
-export interface CombinedAuditLogPage {
-  data: CombinedAuditLogItem[];
+/**
+ * Page of source=ALL. Its entries are read in batches while the response is
+ * written, so the page is never held in memory.
+ */
+export interface CombinedAuditLogListing {
   meta: { total: number; page: number; limit: number; totalPages: number };
+  /** Entries the page holds. */
+  recordCount: number;
+  batches: AsyncIterable<CombinedAuditLogItem[]>;
 }
