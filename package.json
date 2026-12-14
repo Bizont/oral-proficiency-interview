@@ -2,6 +2,7 @@
   "name": "opi-web-tool",
   "version": "1.0.0",
   "private": true,
+  "packageManager": "pnpm@8.15.9",
   "description": "Oral Proficiency Interview Web Application",
   "scripts": {
     "dev": "pnpm --parallel -r dev",
