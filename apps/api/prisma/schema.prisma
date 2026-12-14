@@ -510,3 +510,29 @@ model SystemAuditLog {
   @@index([performedAt])
   @@map("system_audit_log")
 }
+
+model AccessAuditLog {
+  id               Int       @id @default(autoincrement())
+  eventId          String    @unique @default(uuid()) @map("event_id") @db.UniqueIdentifier
+  action           String    @db.NVarChar(50)
+  origin           String    @db.NVarChar(10)
+  actorType        String    @map("actor_type") @db.NVarChar(10)
+  actorUserId      Int?      @map("actor_user_id")
+  actorSubject     String?   @map("actor_subject") @db.NVarChar(255)
+  studentId        Int?      @map("student_id")
+  assessmentId     Int?      @map("assessment_id")
+  classId          Int?      @map("class_id")
+  recordingId      Int?      @map("recording_id")
+  cycleId          Int?      @map("cycle_id")
+  context          String    @db.NVarChar(100)
+  recordCount      Int?      @map("record_count")
+  details          String?   @db.NVarChar(1000)
+  clientOccurredAt DateTime? @map("client_occurred_at") @db.DateTime2
+  recordedAt       DateTime  @default(now()) @map("recorded_at") @db.DateTime2
+
+  @@index([recordedAt])
+  @@index([action])
+  @@index([actorUserId])
+  @@index([cycleId])
+  @@map("access_audit_log")
+}

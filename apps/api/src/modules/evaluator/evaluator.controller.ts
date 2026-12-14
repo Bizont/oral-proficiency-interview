@@ -9,20 +9,42 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiQuery } from '@nestjs/swagger';
 import { EvaluatorService } from './evaluator.service';
+import { AccessAuditService } from '../audit/access-audit.service';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+
+const AUTOMATIC_REFRESH = 'auto';
 
 @ApiTags('Evaluator')
 @ApiBearerAuth('access-token')
 @Controller('evaluator')
 export class EvaluatorController {
-    constructor(private readonly evaluatorService: EvaluatorService) { }
+    constructor(
+        private readonly evaluatorService: EvaluatorService,
+        private readonly accessAuditService: AccessAuditService,
+    ) { }
 
     @Get('dashboard')
     @Roles('EVALUATOR', 'COORDINATOR', 'ADMIN')
     @ApiOperation({ summary: "Personal evaluator dashboard: own progress stats, assigned schools, and next students to assess" })
-    async getDashboard(@CurrentUser() user: { id: number }) {
-        return this.evaluatorService.getDashboard(user.id);
+    @ApiQuery({
+        name: 'refresh',
+        required: false,
+        description: "'auto' when the client refreshes the data without a user action",
+    })
+    async getDashboard(
+        @CurrentUser() user: { id: number },
+        @Query('refresh') refresh?: string,
+    ) {
+        const dashboard = await this.evaluatorService.getDashboard(user.id);
+
+        await this.accessAuditService.logStudentList(user, 'GET /evaluator/dashboard', {
+            cycleId: dashboard.cycle.id,
+            recordCount: dashboard.nextStudents.length + dashboard.recentAssessments.length,
+            automatic: refresh === AUTOMATIC_REFRESH,
+        });
+
+        return dashboard;
     }
 
     @Get('assignments')
@@ -33,10 +55,17 @@ export class EvaluatorController {
         @CurrentUser() user: { id: number },
         @Query('schoolId') schoolId?: string,
     ) {
-        return this.evaluatorService.getAssignments(
-            user.id,
-            schoolId ? parseInt(schoolId, 10) : undefined,
-        );
+        const filterSchoolId = schoolId ? parseInt(schoolId, 10) : undefined;
+        const assignments = await this.evaluatorService.getAssignments(user.id, filterSchoolId);
+
+        // stats.totalStudents is the number of student rows in the response
+        await this.accessAuditService.logStudentList(user, 'GET /evaluator/assignments', {
+            cycleId: assignments.cycle.id,
+            recordCount: assignments.stats.totalStudents,
+            filters: { schoolId: filterSchoolId },
+        });
+
+        return assignments;
     }
 
     @Get('class-view')
@@ -54,21 +83,44 @@ export class EvaluatorController {
         @Query('pageSize') pageSize?: string,
     ) {
         const isCoordinatorOrAdmin = user.roles.includes('COORDINATOR') || user.roles.includes('ADMIN');
+        const filterSchoolId = schoolId ? parseInt(schoolId, 10) : undefined;
+        const filterClassId = classId ? parseInt(classId, 10) : undefined;
         
         if (isCoordinatorOrAdmin) {
-            return this.evaluatorService.getClassViewAll(
-                schoolId ? parseInt(schoolId, 10) : undefined,
-                classId ? parseInt(classId, 10) : undefined,
+            const classView = await this.evaluatorService.getClassViewAll(
+                filterSchoolId,
+                filterClassId,
                 page ? parseInt(page, 10) : 1,
                 pageSize ? parseInt(pageSize, 10) : 25,
             );
+
+            await this.accessAuditService.logStudentList(user, 'GET /evaluator/class-view', {
+                cycleId: classView.cycle.id,
+                recordCount: this.countClassViewStudents(classView.classes),
+                filters: {
+                    schoolId: filterSchoolId,
+                    classId: filterClassId,
+                    page: classView.pagination.currentPage,
+                    pageSize: classView.pagination.pageSize,
+                },
+            });
+
+            return classView;
         }
         
-        return this.evaluatorService.getClassView(
+        const classView = await this.evaluatorService.getClassView(
             user.id,
-            schoolId ? parseInt(schoolId, 10) : undefined,
-            classId ? parseInt(classId, 10) : undefined,
+            filterSchoolId,
+            filterClassId,
         );
+
+        await this.accessAuditService.logStudentList(user, 'GET /evaluator/class-view', {
+            cycleId: classView.cycle.id,
+            recordCount: this.countClassViewStudents(classView.classes),
+            filters: { schoolId: filterSchoolId, classId: filterClassId },
+        });
+
+        return classView;
     }
 
     @Get('classes/:classId/notes')
@@ -102,10 +154,36 @@ export class EvaluatorController {
     @Get('classes/:classId/students')
     @Roles('EVALUATOR', 'COORDINATOR', 'ADMIN')
     @ApiOperation({ summary: 'List students in a class with their assessment status and scores' })
+    @ApiQuery({
+        name: 'refresh',
+        required: false,
+        description: "'auto' when the client refreshes the data without a user action",
+    })
     async getClassStudents(
         @Param('classId', ParseIntPipe) classId: number,
         @CurrentUser() user: { id: number; roles: string[] },
+        @Query('refresh') refresh?: string,
     ) {
-        return this.evaluatorService.getClassStudents(classId, user.id, user.roles);
+        const classStudents = await this.evaluatorService.getClassStudents(
+            classId,
+            user.id,
+            user.roles,
+        );
+
+        await this.accessAuditService.logStudentList(
+            user,
+            'GET /evaluator/classes/:classId/students',
+            {
+                classId,
+                recordCount: classStudents.students.length,
+                automatic: refresh === AUTOMATIC_REFRESH,
+            },
+        );
+
+        return classStudents;
+    }
+
+    private countClassViewStudents(classes: { students: unknown[] }[]): number {
+        return classes.reduce((total, classDetail) => total + classDetail.students.length, 0);
     }
 }

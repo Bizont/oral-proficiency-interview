@@ -12,13 +12,17 @@ import {
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { AudioService } from './audio.service';
+import { AccessAuditService } from '../audit/access-audit.service';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
 @ApiTags('Audio')
 @ApiBearerAuth('access-token')
 @Controller('assessments/:assessmentId/audio')
 export class AudioController {
-  constructor(private readonly audioService: AudioService) {}
+  constructor(
+    private readonly audioService: AudioService,
+    private readonly accessAuditService: AccessAuditService,
+  ) {}
 
   @Post()
   @ApiOperation({ summary: 'Upload an audio recording for an assessment' })
@@ -56,11 +60,16 @@ export class AudioController {
     @Param('assessmentId') assessmentId: string,
     @CurrentUser() user: { id: number; roles?: string[] },
   ) {
-    return this.audioService.getAudioRecordings(
-      parseInt(assessmentId, 10),
-      user.id,
-      user.roles,
+    const id = parseInt(assessmentId, 10);
+    const recordings = await this.audioService.getAudioRecordings(id, user.id, user.roles);
+
+    await this.accessAuditService.logAssessmentView(
+      user,
+      'GET /assessments/:assessmentId/audio',
+      id,
     );
+
+    return recordings;
   }
 
   @Delete(':recordingId')
@@ -86,12 +95,8 @@ export class AudioController {
     @CurrentUser() user: { id: number; roles?: string[] },
     @Res({ passthrough: false }) res: FastifyReply,
   ) {
-    const data = await this.audioService.getAudioDownloadData(
-      parseInt(assessmentId, 10),
-      storageKey,
-      user.id,
-      user.roles,
-    );
+    const id = parseInt(assessmentId, 10);
+    const data = await this.audioService.getAudioDownloadData(id, storageKey, user.id, user.roles);
 
     // Buffer the stream to avoid Fastify/S3 SDK stream compatibility issues
     const chunks: Buffer[] = [];
@@ -99,6 +104,13 @@ export class AudioController {
       chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
     }
     const buffer = Buffer.concat(chunks);
+
+    await this.accessAuditService.logRecordingFileServed(
+      user,
+      'GET /assessments/:assessmentId/audio/:storageKey/download',
+      id,
+      storageKey,
+    );
 
     res.header('Content-Length', buffer.length);
     res.header('Content-Type', data.mimeType);

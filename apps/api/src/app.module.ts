@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
@@ -9,6 +9,7 @@ import { CyclesModule } from './modules/cycles/cycles.module';
 import { ClassesModule } from './modules/classes/classes.module';
 import { StudentsModule } from './modules/students/students.module';
 import { AuditModule } from './modules/audit/audit.module';
+import { AccessAuditReportModule } from './modules/audit/access-audit-report.module';
 import { AssignmentsModule } from './modules/assignments/assignments.module';
 import { SchedulingModule } from './modules/scheduling/scheduling.module';
 import { EvaluatorModule } from './modules/evaluator/evaluator.module';
@@ -25,6 +26,7 @@ import { ActiveUserGuard } from './common/guards/active-user.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { ScopesGuard } from './common/guards/scopes.guard';
 import { AuditLogInterceptor } from './common/interceptors/audit-log.interceptor';
+import { AccessDeniedFilter } from './common/filters/access-denied.filter';
 
 @Module({
   imports: [
@@ -40,6 +42,7 @@ import { AuditLogInterceptor } from './common/interceptors/audit-log.interceptor
     ClassesModule,
     StudentsModule,
     AuditModule,
+    AccessAuditReportModule,
     AssignmentsModule,
     SchedulingModule,
     EvaluatorModule,
@@ -72,6 +75,10 @@ import { AuditLogInterceptor } from './common/interceptors/audit-log.interceptor
     {
       provide: APP_INTERCEPTOR,
       useClass: AuditLogInterceptor,
+    },
+    {
+      provide: APP_FILTER,
+      useClass: AccessDeniedFilter,
     },
   ],
 })

@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CyclesService } from '../cycles/cycles.service';
+import { WorkflowForbiddenException } from '../../common/exceptions/workflow-forbidden.exception';
 
 @Injectable()
 export class EvaluatorService {
@@ -17,7 +18,7 @@ export class EvaluatorService {
         const cycle = await this.cyclesService.getActiveCycle();
 
         if (!cycle) {
-            throw new ForbiddenException({
+            throw new WorkflowForbiddenException({
                 statusCode: 403,
                 message: 'No active cycle exists',
                 error: 'CYCLE_NOT_APPROVED',
@@ -770,7 +771,7 @@ export class EvaluatorService {
         });
 
         if (!classEntity || !classEntity.isIncluded) {
-            throw new ForbiddenException({ statusCode: 403, message: 'Class not found or not accessible', error: 'NOT_ASSIGNED' });
+            throw new WorkflowForbiddenException({ statusCode: 403, message: 'Class not found or not accessible', error: 'NOT_ASSIGNED' });
         }
 
         const notes = await this.prisma.classNote.findMany({
@@ -827,7 +828,7 @@ export class EvaluatorService {
         });
 
         if (!classEntity || !classEntity.isIncluded) {
-            throw new ForbiddenException({ statusCode: 403, message: 'Class not found or not accessible', error: 'NOT_ASSIGNED' });
+            throw new WorkflowForbiddenException({ statusCode: 403, message: 'Class not found or not accessible', error: 'NOT_ASSIGNED' });
         }
 
         const note = await this.prisma.classNote.create({
@@ -1019,7 +1020,7 @@ export class EvaluatorService {
         }
 
         if (!classEntity.isIncluded) {
-            throw new ForbiddenException({
+            throw new WorkflowForbiddenException({
                 statusCode: 403,
                 message: 'Class is not included in the assessment cycle',
                 error: 'CLASS_NOT_INCLUDED',

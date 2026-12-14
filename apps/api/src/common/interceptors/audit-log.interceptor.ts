@@ -43,6 +43,13 @@ export class AuditLogInterceptor implements NestInterceptor {
             return next.handle();
         }
 
+        // Access event reports get their own audit entry, so their content stays out of this log.
+        // Match on the route template, not on the URL, which the caller controls.
+        const path: string = request.routeOptions?.url ?? request.route?.path ?? url.split('?')[0];
+        if (method === 'POST' && path.endsWith('/audit/access-events')) {
+            return next.handle();
+        }
+
         const userId = request.user?.id ?? 'anonymous';
         const startTime = Date.now();
 

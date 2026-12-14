@@ -1,5 +1,6 @@
-import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { WorkflowForbiddenException } from '../../common/exceptions/workflow-forbidden.exception';
 import { CreateCycleDto } from './dto/create-cycle.dto';
 import { UpdateCycleDto } from './dto/update-cycle.dto';
 
@@ -133,7 +134,7 @@ export class CyclesService {
     });
 
     if (!cycle) {
-      throw new ForbiddenException({
+      throw new WorkflowForbiddenException({
         statusCode: 403,
         message: 'No active cycle exists',
         error: 'CYCLE_NOT_APPROVED',
@@ -141,7 +142,7 @@ export class CyclesService {
     }
 
     if (!cycle.dataApprovedAt) {
-      throw new ForbiddenException({
+      throw new WorkflowForbiddenException({
         statusCode: 403,
         message: 'Cycle data has not been approved by an administrator',
         error: 'CYCLE_NOT_APPROVED',
